@@ -3,8 +3,10 @@ import { join } from 'node:path'
 import { dataDir, normalizeConfig } from './lib/config.js'
 import { createStore } from './lib/store.js'
 import { createRecallLog } from './lib/log.js'
+import { createRecentInjections } from './lib/dedupe.js'
 import { extractFromTurn, normalizeQuery } from './lib/extract.js'
-import { pickCards, rankCards, scopeCards } from './lib/recall.js'
+import { isSensitive } from './lib/sensitive.js'
+import { pickCardObjects, rankCards, scopeCards } from './lib/recall.js'
 import { backfillWorkspace } from './lib/backfill.js'
 import { cosine, loadSemantic } from './lib/semantic.js'
 
@@ -58,13 +60,13 @@ const kwNorm = (value) => Math.min(1, value / 1.5)
 /**
  * Hybrid choice: a card enters only when it has a confident keyword hit, or when
  * the semantic match of the whole query is unambiguous and the card clears the floor.
+ * @returns {{cards: object[], candidates: {card: object, score: number}[]}}
  */
 function hybridPick({ pool, ranked, semantic, config }) {
-  const byId = new Map(pool.map((card) => [card.id, card]))
   const kwById = new Map(ranked.map((entry) => [entry.card.id, entry.score]))
   const keywordConfident = ranked.some((entry) => entry.score >= config.minScore)
   const semanticConfident = semantic !== null && semantic.top >= config.semanticMinScore && semantic.margin >= config.semanticMargin
-  if (!keywordConfident && !semanticConfident) return []
+  if (!keywordConfident && !semanticConfident) return { cards: [], candidates: [] }
 
   const candidates = []
   for (const card of pool) {
@@ -76,16 +78,24 @@ function hybridPick({ pool, ranked, semantic, config }) {
   }
   candidates.sort((a, b) => b.score - a.score)
 
-  const picked = []
+  const cards = []
   let chars = 0
   for (const entry of candidates) {
-    if (picked.length >= config.maxItems) break
+    if (cards.length >= config.maxItems) break
     const length = String(entry.card.text ?? '').length
     if (chars + length > config.charBudget) continue
-    picked.push(entry.card)
+    cards.push(entry.card)
     chars += length
   }
-  return picked
+  return { cards, candidates }
+}
+
+/** Keyword-only selection, normalized to plain cards for the shared code path. */
+function keywordPick({ ranked, config }) {
+  return {
+    cards: pickCardObjects({ ranked, maxItems: config.maxItems, charBudget: config.charBudget, minScore: config.minScore }),
+    candidates: ranked.slice(0, 3),
+  }
 }
 
 /**
@@ -100,12 +110,13 @@ export function apply(ctx, rawConfig) {
   const log = createRecallLog(dir)
   const buffers = new Map()
   const backfilled = new Set()
+  const recent = createRecentInjections(config.dedupeTurns)
   const semantic = { ready: false, embedder: null, vectors: new Map() }
   let indexing = false
 
   log.write({
     event: 'activate',
-    build: 4,
+    build: 5,
     active: config.enabled,
     preset: config.preset,
     scope: config.scope,
@@ -113,6 +124,7 @@ export function apply(ctx, rawConfig) {
     charBudget: config.charBudget,
     minScore: config.minScore,
     timeoutMs: config.timeoutMs,
+    dedupeTurns: config.dedupeTurns,
     semanticEnabled: config.semanticEnabled,
     semanticModel: config.semanticModel,
     cards: store.all().length,
@@ -149,7 +161,7 @@ export function apply(ctx, rawConfig) {
       if (embedder === null) return
       semantic.embedder = embedder
       semantic.ready = true
-      log.write({ event: 'semantic-ready', model: config.semanticModel, elapsedCards: 0 })
+      log.write({ event: 'semantic-ready', model: config.semanticModel })
       await ensureVectors()
     }, 400)
     timer.unref?.()
@@ -218,7 +230,7 @@ export function apply(ctx, rawConfig) {
   })
 
   // Recall: insert up to N notes after the claimed user message of the first step.
-  ctx.on('agent/pre-step', async ({ agent, messages, step, signal }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, messages, step, turn, signal }, next) => {
     const decision = await next()
     if (!config.enabled || !config.recallEnabled) return decision
     if (decision.kind === 'reject' || signal?.aborted === true) return decision
@@ -250,8 +262,10 @@ export function apply(ctx, rawConfig) {
           sem = { scores, top: sorted[0], margin: sorted[0] - (sorted[1] ?? 0) }
         }
       }
-      if (sem === null) return { picked: pickCards({ ranked, maxItems: config.maxItems, charBudget: config.charBudget, minScore: config.minScore }).picked, chars: 0, sem }
-      return { picked: hybridPick({ pool, ranked, semantic: sem, config }), chars: 0, sem }
+      const picked = sem === null
+        ? keywordPick({ ranked, config })
+        : hybridPick({ pool, ranked, semantic: sem, config })
+      return { ...picked, sem }
     })()
 
     let result
@@ -263,17 +277,38 @@ export function apply(ctx, rawConfig) {
     }
 
     const elapsedMs = Date.now() - startedAt
+    const candidates = (result?.candidates ?? []).slice(0, 3).map((entry) => ({ id: entry.card.id, score: Number(Number(entry.score).toFixed(2)) }))
+
     if (result?.timedOut === true) {
       log.write({ event: 'recall', sessionId: session.id, workspace, scope: config.scope, query, injected: false, reason: 'timeout', elapsedMs, timeoutMs: config.timeoutMs })
       return decision
     }
-    if (result.picked.length === 0) {
-      log.write({ event: 'recall', sessionId: session.id, workspace, scope: config.scope, query, injected: false, reason: 'no-match', elapsedMs, semantic: result.sem !== null })
+
+    // Never inject a credential, even if an old card slipped through capture.
+    let picked = result.cards
+    const sensitive = picked.filter((card) => isSensitive(card.text))
+    if (sensitive.length > 0) {
+      picked = picked.filter((card) => !isSensitive(card.text))
+      log.write({ event: 'redacted', sessionId: session.id, cards: sensitive.map((card) => card.id) })
+    }
+
+    // Do not repeat the same note turn after turn.
+    const beforeDedupe = picked.length
+    picked = recent.filter(session.id, picked, turn)
+    if (picked.length === 0 && beforeDedupe > 0) {
+      log.write({ event: 'recall', sessionId: session.id, workspace, scope: config.scope, query, injected: false, reason: 'dedupe', elapsedMs, candidates })
+      return decision
+    }
+    if (picked.length === 0) {
+      log.write({
+        event: 'recall', sessionId: session.id, workspace, scope: config.scope, query,
+        injected: false, reason: 'no-match', elapsedMs, semantic: result.sem !== null, candidates,
+      })
       return decision
     }
 
-    const ids = result.picked.map((card) => card.id)
-    const text = memoryText(result.picked)
+    const ids = picked.map((card) => card.id)
+    const text = memoryText(picked)
     const message = Object.freeze({
       id: randomUUID(),
       role: 'user',
@@ -287,6 +322,7 @@ export function apply(ctx, rawConfig) {
     entered.splice(insertAt, 0, message)
 
     store.markHit(ids, new Date().toISOString())
+    recent.record(session.id, picked, turn)
     log.write({
       event: 'recall',
       sessionId: session.id,
@@ -295,7 +331,8 @@ export function apply(ctx, rawConfig) {
       query,
       injected: true,
       semantic: result.sem !== null,
-      cards: result.picked.map((card) => ({ id: card.id, kind: card.kind, text: card.text })),
+      cards: picked.map((card) => ({ id: card.id, kind: card.kind, text: card.text })),
+      candidates,
       chars: text.length,
       elapsedMs,
     })

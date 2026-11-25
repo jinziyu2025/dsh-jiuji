@@ -58,6 +58,7 @@ C:\Users\<你>\.dsh\jiuji\recall.jsonl
 | `recallEnabled` | `true` | 只控"使用记忆" |
 | `captureEnabled` | `true` | 只控"记录新记忆" |
 | `timeoutMs` | `300` | 检索死线，超时就不带记忆，照常发问 |
+| `dedupeTurns` | `3` | 同一张卡几轮内不重复带上（0 = 关） |
 | `semanticEnabled` | `false` | 本地语义检索开关，需要本机已装运行时与模型 |
 
 **三档预设**（预设只填你没显式写的字段，写了就以你写的为准）：
