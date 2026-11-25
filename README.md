@@ -56,6 +56,8 @@ Plugins → Add plugin → 填入本仓库的绝对路径
 ~/.dsh/jiuji/cards/cards.json     记忆卡片
 ~/.dsh/jiuji/cards/deleted.json   删除墓碑（防止回填复活）
 ~/.dsh/jiuji/recall.jsonl         每轮召回日志
+~/.dsh/jiuji/switch.json          对话内开关的当前状态
+~/.dsh/jiuji/paused.jsonl         被开关拦下的回合（回填时跳过）
 ```
 
 管理：`node bin/jiuji.mjs list | rm <id 或片段> | clear`。
@@ -87,6 +89,8 @@ Plugins → Add plugin → 填入本仓库的绝对路径
 - 必须是**短句**才算触发；长句里顺带提到"关掉记忆"不会误触发
 - 状态存在 `~/.dsh/jiuji/switch.json`，重启 DSH 也记得
 - 切换时模型会收到一条系统提示，所以它会告诉你"已暂停"，不会答错
+- **暂停期间的回合会被记进 `paused.jsonl`，之后回填也不会把它们收回来**
+- 开关是**全局**的：在一个工作区说"先别记了"，所有工作区都会停
 
 ## 数据与隐私
 

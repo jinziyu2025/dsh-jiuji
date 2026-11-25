@@ -7,6 +7,7 @@ import { createRecentInjections } from './lib/dedupe.js'
 import { extractFromTurn, normalizeQuery } from './lib/extract.js'
 import { isSensitive } from './lib/sensitive.js'
 import { createSwitch, findSwitchCommand } from './lib/switch.js'
+import { createPausedStore } from './lib/paused.js'
 import { pickCardObjects, rankCards, scopeCards } from './lib/recall.js'
 import { backfillWorkspace } from './lib/backfill.js'
 import { cosine, loadSemantic } from './lib/semantic.js'
@@ -114,12 +115,13 @@ export function apply(ctx, rawConfig) {
   const backfilled = new Set()
   const recent = createRecentInjections(config.dedupeTurns)
   const toggle = createSwitch(join(dir, 'switch.json'), { capture: config.captureEnabled, recall: config.recallEnabled })
+  const paused = createPausedStore(join(dir, 'paused.jsonl'))
   const semantic = { ready: false, embedder: null, vectors: new Map() }
   let indexing = false
 
   log.write({
     event: 'activate',
-    build: 8,
+    build: 9,
     active: config.enabled,
     preset: config.preset,
     scope: config.scope,
@@ -178,7 +180,7 @@ export function apply(ctx, rawConfig) {
     backfilled.add(workspace)
     const timer = setTimeout(() => {
       try {
-        const report = backfillWorkspace({ sessionsRoot, workspace, excludeSessionId: currentSessionId, store })
+        const report = backfillWorkspace({ sessionsRoot, workspace, excludeSessionId: currentSessionId, store, paused: paused.loadSet() })
         log.write({ event: 'backfill', workspace, ...report })
         void ensureVectors()
       } catch (error) {
@@ -222,7 +224,9 @@ export function apply(ctx, rawConfig) {
     const users = buffer.users.filter((text) => findSwitchCommand(text) === null)
     if (users.length === 0) return
     if (!toggle.capture) {
-      log.write({ event: 'capture-skipped', sessionId: session.id, turn: event.data?.turn, reason: 'switch-off' })
+      const turn = event.data?.turn ?? buffer.turn
+      paused.mark(session.id, turn)
+      log.write({ event: 'capture-skipped', sessionId: session.id, turn, reason: 'switch-off' })
       return
     }
     const cards = extractFromTurn({
