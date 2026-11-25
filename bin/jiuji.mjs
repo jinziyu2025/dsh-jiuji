@@ -2,12 +2,14 @@
 /**
  * 久记记忆库的本地管理工具（不随插件运行，直接改文件）。
  *
- *   node bin/jiuji.mjs list
- *   node bin/jiuji.mjs rm <卡片 id 或文字片段>
- *   node bin/jiuji.mjs clear
+ *   node bin/jiuji.mjs list                 列出全部卡片（★ = 已钉住）
+ *   node bin/jiuji.mjs pin <id 或片段>      钉住：不被 clear、不被取代
+ *   node bin/jiuji.mjs unpin <id 或片段>    取消钉住
+ *   node bin/jiuji.mjs rm <id 或片段>       删除（钉住的会被跳过，加 --force 强删）
+ *   node bin/jiuji.mjs clear [--force]     清空（默认保留钉住的）
  *
- * 删除会写进 deleted.json（墓碑），否则下次回填会从会话记录里把它重新生成。
- * 墓碑同时按 id 和内容指纹记，抽取规则变了也不会复活。
+ * 日常其实不用跑这些：在对话里给那句话加（标记）/（不标记）就够了。
+ * 删除会写墓碑，否则下次回填会从会话记录里把它重新生成。
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -43,49 +45,86 @@ const deleted = readJson(tombstoneFile, { version: 2, ids: [], keys: [] })
 const tombstoneIds = new Set(Array.isArray(deleted.ids) ? deleted.ids : [])
 const tombstoneKeys = new Set(Array.isArray(deleted.keys) ? deleted.keys : [])
 
-const saveTombstones = () => {
-  writeJson(tombstoneFile, { version: 2, ids: [...tombstoneIds], keys: [...tombstoneKeys] })
-}
+const saveCards = () => writeJson(cardsFile, { version: 1, cards })
+const saveTombstones = () => writeJson(tombstoneFile, { version: 2, ids: [...tombstoneIds], keys: [...tombstoneKeys] })
 
-const [command, ...rest] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const force = args.includes('--force')
+const [command, ...rest] = args.filter((value) => value !== '--force')
+const needle = rest.join(' ').trim()
 
-if (command === 'list') {
+const match = (value) => cards.filter((card) => card.id === value || card.text.includes(value))
+
+const commandName = command
+
+if (commandName === 'list') {
   if (cards.length === 0) console.log('记忆库是空的。')
   cards.forEach((card, index) => {
-    console.log(`${String(index + 1).padStart(2)} ${card.id}  [${card.kind}] ${card.text}`)
-    console.log(`   来源 ${card.source?.sessionId ?? '?'} 第 ${card.source?.turn ?? '?'} 轮，命中 ${card.stats?.hits ?? 0} 次`)
+    const star = card.pinned ? '★' : ' '
+    console.log(`${String(index + 1).padStart(2)} ${star} [${card.kind}] ${card.text}`)
+    console.log(`    id ${card.id}，来源 ${card.source?.sessionId ?? '?'} 第 ${card.source?.turn ?? '?'} 轮，命中 ${card.stats?.hits ?? 0} 次`)
   })
-} else if (command === 'rm') {
-  const needle = rest.join(' ').trim()
+} else if (commandName === 'pin' || commandName === 'unpin') {
   if (needle === '') {
-    console.error('用法：node bin/jiuji.mjs rm <卡片 id 或文字片段>')
+    console.error(`用法：node bin/jiuji.mjs ${commandName} <id 或文字片段>`)
     process.exit(1)
   }
-  const victims = cards.filter((card) => card.id === needle || card.text.includes(needle))
+  const victims = match(needle)
   if (victims.length === 0) {
     console.error('没有找到匹配的卡片。')
     process.exit(1)
   }
   for (const card of victims) {
+    if (commandName === 'pin') card.pinned = true
+    else delete card.pinned
+  }
+  saveCards()
+  console.log(`${commandName === 'pin' ? '已钉住' : '已取消钉住'} ${victims.length} 张：`)
+  for (const card of victims) console.log('  · ' + card.text)
+} else if (commandName === 'rm') {
+  if (needle === '') {
+    console.error('用法：node bin/jiuji.mjs rm <id 或文字片段> [--force]')
+    process.exit(1)
+  }
+  const victims = match(needle)
+  if (victims.length === 0) {
+    console.error('没有找到匹配的卡片。')
+    process.exit(1)
+  }
+  const blocked = victims.filter((card) => card.pinned)
+  if (blocked.length > 0 && !force) {
+    console.error('这些卡片已钉住，删不掉（加 --force 强制删）：')
+    for (const card of blocked) console.error('  ★ ' + card.text)
+    process.exit(1)
+  }
+  for (const card of victims) {
     tombstoneIds.add(card.id)
     tombstoneKeys.add(contentKey(card.text))
+    const index = cards.indexOf(card)
+    if (index >= 0) cards.splice(index, 1)
     console.log('已删除：' + card.text)
   }
-  writeJson(cardsFile, { version: 1, cards: cards.filter((card) => !victims.includes(card)) })
+  saveCards()
   saveTombstones()
-  console.log(`共删除 ${victims.length} 张。墓碑记录在 ${tombstoneFile}`)
-} else if (command === 'clear') {
-  for (const card of cards) {
+} else if (commandName === 'clear') {
+  const removed = force ? cards.slice() : cards.filter((card) => !card.pinned)
+  for (const card of removed) {
     tombstoneIds.add(card.id)
     tombstoneKeys.add(contentKey(card.text))
   }
-  writeJson(cardsFile, { version: 1, cards: [] })
+  const kept = force ? [] : cards.filter((card) => card.pinned)
+  cards.length = 0
+  cards.push(...kept)
+  saveCards()
   saveTombstones()
-  console.log(`已清空 ${cards.length} 张卡片。`)
+  console.log(`已清空 ${removed.length} 张，保留钉住的 ${kept.length} 张。`)
 } else {
   console.log('久记记忆库管理')
   console.log('  node bin/jiuji.mjs list')
-  console.log('  node bin/jiuji.mjs rm <卡片 id 或文字片段>')
-  console.log('  node bin/jiuji.mjs clear')
+  console.log('  node bin/jiuji.mjs pin <id 或片段>')
+  console.log('  node bin/jiuji.mjs unpin <id 或片段>')
+  console.log('  node bin/jiuji.mjs rm <id 或片段> [--force]')
+  console.log('  node bin/jiuji.mjs clear [--force]')
   console.log(`数据目录：${dir}`)
+  console.log('提示：在对话里给那句话加（标记）/（不标记）即可，不用跑命令。')
 }

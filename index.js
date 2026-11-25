@@ -116,7 +116,7 @@ export function apply(ctx, rawConfig) {
 
   log.write({
     event: 'activate',
-    build: 6,
+    build: 7,
     active: config.enabled,
     preset: config.preset,
     scope: config.scope,
