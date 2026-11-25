@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Jiuji long-term memory",
+    "description": "Recalls what you said in earlier conversations and places the few most relevant notes beside the current question. Local data only, always switchable.",
+    "detail": "docs/DETAIL.md"
+  }
+}

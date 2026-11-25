@@ -1,0 +1,17 @@
+- insert:
+    - id: jiuji-memory
+      name: 'dsh-jiuji'
+      config:
+        # conservative | balanced | aggressive — see docs/DETAIL.md
+        preset: balanced
+        enabled: true
+        scope: workspace
+        recallEnabled: true
+        captureEnabled: true
+        timeoutMs: 300
+        # The semantic path needs a local runtime + model; off by default so the
+        # plugin stays keyword-only on machines that never install them.
+        semanticEnabled: false
+        semanticRuntime: ''
+        semanticModel: 'Xenova/bge-base-zh-v1.5'
+        semanticRemoteHost: 'https://hf-mirror.com'

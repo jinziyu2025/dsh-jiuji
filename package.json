@@ -1,0 +1,27 @@
+{
+  "name": "dsh-jiuji",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Jiuji long-term memory: recalls relevant small notes from your earlier conversations and places them beside the current question.",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "bin",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
