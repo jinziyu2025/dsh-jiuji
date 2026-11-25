@@ -6,11 +6,13 @@ import { createRecallLog } from './lib/log.js'
 import { createRecentInjections } from './lib/dedupe.js'
 import { extractFromTurn, normalizeQuery } from './lib/extract.js'
 import { isSensitive } from './lib/sensitive.js'
+import { createSwitch, findSwitchCommand } from './lib/switch.js'
 import { pickCardObjects, rankCards, scopeCards } from './lib/recall.js'
 import { backfillWorkspace } from './lib/backfill.js'
 import { cosine, loadSemantic } from './lib/semantic.js'
 
 const MEMORY_SOURCE = 'jiuji-memory'
+const SWITCH_SOURCE = 'jiuji-switch'
 const KIND_LABEL = { fact: '事实', preference: '偏好', decision: '决定', artifact: '产出' }
 const MAX_BUFFERED_TURNS = 64
 
@@ -19,7 +21,7 @@ function lastUserText(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
     if (message?.role !== 'user') continue
-    if (message.source?.kind === MEMORY_SOURCE) continue
+    if (message.source?.kind === MEMORY_SOURCE || message.source?.kind === SWITCH_SOURCE) continue
     const text = (message.content ?? [])
       .filter((part) => part?.type === 'text')
       .map((part) => part.text)
@@ -111,12 +113,13 @@ export function apply(ctx, rawConfig) {
   const buffers = new Map()
   const backfilled = new Set()
   const recent = createRecentInjections(config.dedupeTurns)
+  const toggle = createSwitch(join(dir, 'switch.json'), { capture: config.captureEnabled, recall: config.recallEnabled })
   const semantic = { ready: false, embedder: null, vectors: new Map() }
   let indexing = false
 
   log.write({
     event: 'activate',
-    build: 7,
+    build: 8,
     active: config.enabled,
     preset: config.preset,
     scope: config.scope,
@@ -125,6 +128,7 @@ export function apply(ctx, rawConfig) {
     minScore: config.minScore,
     timeoutMs: config.timeoutMs,
     dedupeTurns: config.dedupeTurns,
+    switch: toggle.state(),
     semanticEnabled: config.semanticEnabled,
     semanticModel: config.semanticModel,
     cards: store.all().length,
@@ -190,7 +194,7 @@ export function apply(ctx, rawConfig) {
 
   // Capture: every finished turn becomes zero or more cards.
   ctx.on('session/event', (session, event) => {
-    if (!config.enabled || !config.captureEnabled) return
+    if (!config.enabled) return
     if (event?.type === 'turn/start') {
       if (buffers.size >= MAX_BUFFERED_TURNS) buffers.clear()
       buffers.set(session.id, { turn: event.data?.turn ?? 0, users: [] })
@@ -214,8 +218,15 @@ export function apply(ctx, rawConfig) {
     const buffer = buffers.get(session.id)
     buffers.delete(session.id)
     if (buffer === undefined || buffer.users.length === 0) return
+    // 开关指令本身不是记忆
+    const users = buffer.users.filter((text) => findSwitchCommand(text) === null)
+    if (users.length === 0) return
+    if (!toggle.capture) {
+      log.write({ event: 'capture-skipped', sessionId: session.id, turn: event.data?.turn, reason: 'switch-off' })
+      return
+    }
     const cards = extractFromTurn({
-      users: buffer.users,
+      users,
       sessionId: session.id,
       workspace: session.header?.cwd ?? '',
       turn: event.data?.turn ?? buffer.turn,
@@ -232,7 +243,7 @@ export function apply(ctx, rawConfig) {
   // Recall: insert up to N notes after the claimed user message of the first step.
   ctx.on('agent/pre-step', async ({ agent, messages, step, turn, signal }, next) => {
     const decision = await next()
-    if (!config.enabled || !config.recallEnabled) return decision
+    if (!config.enabled) return decision
     if (decision.kind === 'reject' || signal?.aborted === true) return decision
     if (step !== 1) return decision
 
@@ -241,6 +252,28 @@ export function apply(ctx, rawConfig) {
     scheduleBackfill(workspace, session.id)
 
     const rawQuery = lastUserText(messages)
+
+    // 「先别记了」「继续记」「关掉记忆」这类短句直接切开关，同时让模型知道结果。
+    const command = findSwitchCommand(rawQuery)
+    if (command !== null) {
+      const state = toggle.apply(command)
+      log.write({ event: 'switch', sessionId: session.id, turn, label: command.label, state })
+      const notice = `【系统】记忆开关已更新：${command.label}（记录${state.capture ? '开' : '关'} / 召回${state.recall ? '开' : '关'}）。这条指令本身不会写进记忆。`
+      const message = Object.freeze({
+        id: randomUUID(),
+        role: 'user',
+        content: Object.freeze([{ type: 'text', text: notice }]),
+        source: Object.freeze({ kind: SWITCH_SOURCE }),
+      })
+      const claimedIndex = decision.messages.findLastIndex((item) => messages.includes(item))
+      const insertAt = claimedIndex >= 0 ? claimedIndex + 1 : decision.messages.length
+      const entered = decision.messages.slice()
+      entered.splice(insertAt, 0, message)
+      return { ...decision, messages: entered }
+    }
+
+    if (!config.recallEnabled || !toggle.recall) return decision
+
     // Instructions and echoed memory blocks are not the question; strip them.
     const query = normalizeQuery(rawQuery)
     if (query === '') return decision
