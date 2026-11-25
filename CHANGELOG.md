@@ -1,5 +1,15 @@
 # 更新记录
 
+## 0.2.1 — 2026-11-26
+
+对话内管理命令。
+
+- 新增 `/jiuji` 命令：status / list / pin / unpin / rm / clear / export / import
+- 命令直接读写本地记忆库，不产生模型消息、不消耗 token
+- 注册成功/失败都会写日志（`command-ready` / `command-register-failed`），便于排查 DSH 升级后的接口变化
+- 插件新增 `commands` 依赖注入
+- 测试：52 个用例全过（新增 6 个命令处理用例）
+
 ## 0.2.0 — 2026-11-26
 
 发布前三件小事。

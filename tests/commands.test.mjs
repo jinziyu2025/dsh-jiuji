@@ -1,0 +1,87 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { createStore } from '../lib/store.js'
+import { createSwitch } from '../lib/switch.js'
+import { handleCommand } from '../lib/commands.js'
+
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), 'jiuji-cmd-'))
+  const store = createStore(join(root, 'cards'))
+  const toggle = createSwitch(join(root, 'switch.json'), { capture: true, recall: true })
+  const config = { preset: 'balanced' }
+  return { root, store, toggle, config }
+}
+
+const card = (text, extra = {}) => ({
+  id: 'card-' + text.length + '-' + text.charCodeAt(0),
+  kind: 'fact',
+  text,
+  source: { sessionId: 's', workspace: 'D:\\w', turn: 1, createdAt: '2026-01-01T00:00:00.000Z' },
+  stats: { mentions: 1, hits: 0, lastHitAt: null },
+  version: 1,
+  ...extra,
+})
+
+test('/jiuji status 显示开关与数量', () => {
+  const ctx = setup()
+  ctx.store.add(card('配色定为雾霾蓝'))
+  const result = handleCommand({ rawInput: 'status', workspace: 'D:\\w', ...ctx, dir: ctx.root })
+  assert.equal(result.kind, 'success')
+  assert.match(result.text, /记忆库：1 张/)
+  assert.match(result.text, /记录开 \/ 召回开/)
+  assert.match(result.text, /预设 balanced/)
+})
+
+test('/jiuji list 列出卡片，空库有提示', () => {
+  const ctx = setup()
+  assert.match(handleCommand({ rawInput: 'list', workspace: 'D:\\w', ...ctx, dir: ctx.root }).text, /空的/)
+  ctx.store.add(card('配色定为雾霾蓝'))
+  assert.match(handleCommand({ rawInput: 'list', workspace: 'D:\\w', ...ctx, dir: ctx.root }).text, /配色定为雾霾蓝/)
+})
+
+test('pin / unpin / rm 的配合', () => {
+  const ctx = setup()
+  ctx.store.add(card('护城河要做'))
+  assert.match(handleCommand({ rawInput: 'pin 护城河', workspace: 'D:\\w', ...ctx, dir: ctx.root }).text, /已钉住/)
+  assert.equal(ctx.store.all()[0].pinned, true)
+  assert.match(handleCommand({ rawInput: 'rm 护城河', workspace: 'D:\\w', ...ctx, dir: ctx.root }).text, /先 \/jiuji unpin/)
+  assert.equal(ctx.store.all().length, 1)
+  handleCommand({ rawInput: 'unpin 护城河', workspace: 'D:\\w', ...ctx, dir: ctx.root })
+  assert.match(handleCommand({ rawInput: 'rm 护城河', workspace: 'D:\\w', ...ctx, dir: ctx.root }).text, /已删除 1 张/)
+  assert.equal(ctx.store.all().length, 0)
+})
+
+test('clear 默认保留钉住的', () => {
+  const ctx = setup()
+  ctx.store.add(card('保留这条', { pinned: true }))
+  ctx.store.add(card('删掉这条', { id: 'card-x' }))
+  const result = handleCommand({ rawInput: 'clear', workspace: 'D:\\w', ...ctx, dir: ctx.root })
+  assert.match(result.text, /已清空 1 张，保留钉住的 1 张/)
+  assert.equal(ctx.store.all().length, 1)
+})
+
+test('未知子命令给出帮助', () => {
+  const ctx = setup()
+  const result = handleCommand({ rawInput: '什么鬼', workspace: 'D:\\w', ...ctx, dir: ctx.root })
+  assert.equal(result.kind, 'error')
+  assert.match(result.text, /未知子命令/)
+})
+
+test('/jiuji export 与 import 往返', () => {
+  const ctx = setup()
+  ctx.store.add(card('配色定为雾霾蓝'))
+  const file = join(ctx.root, 'b.json')
+  const exported = handleCommand({ rawInput: 'export ' + file, workspace: 'D:\\w', ...ctx, dir: ctx.root })
+  assert.match(exported.text, /已导出 1 张/)
+  const backup = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(backup.cards.length, 1)
+
+  const fresh = setup()
+  const imported = handleCommand({ rawInput: 'import ' + file, workspace: 'D:\\w', ...fresh, dir: fresh.root })
+  assert.match(imported.text, /新增 1 张/)
+  assert.equal(fresh.store.all().length, 1)
+})

@@ -8,6 +8,7 @@ import { extractFromTurn, normalizeQuery } from './lib/extract.js'
 import { isSensitive } from './lib/sensitive.js'
 import { createSwitch, findSwitchCommand } from './lib/switch.js'
 import { createPausedStore } from './lib/paused.js'
+import { handleCommand } from './lib/commands.js'
 import { pickCardObjects, rankCards, scopeCards } from './lib/recall.js'
 import { backfillWorkspace } from './lib/backfill.js'
 import { cosine, loadSemantic } from './lib/semantic.js'
@@ -15,6 +16,8 @@ import { relativeTime } from './lib/format.js'
 
 const MEMORY_SOURCE = 'jiuji-memory'
 const SWITCH_SOURCE = 'jiuji-switch'
+/** 需要 slash 命令服务；缺失时插件整体不激活。 */
+export const inject = ['commands']
 const KIND_LABEL = { fact: '事实', preference: '偏好', decision: '决定', artifact: '产出' }
 const MAX_BUFFERED_TURNS = 64
 
@@ -126,7 +129,7 @@ export function apply(ctx, rawConfig) {
 
   log.write({
     event: 'activate',
-    build: 13,
+    build: 14,
     active: config.enabled,
     preset: config.preset,
     scope: config.scope,
@@ -223,6 +226,31 @@ export function apply(ctx, rawConfig) {
   ctx.effect(() => () => {
     store.flush()
   }, 'jiuji: flush card store')
+
+  // /jiuji 命令：直接在对话里管理记忆，不产生模型消息。
+  ctx.effect(() => {
+    try {
+      const disposer = ctx.commands.register({
+        definitionId: 'dsh-jiuji/jiuji',
+        name: 'jiuji',
+        description: '管理久记长期记忆：状态、列表、钉住、删除、清空、备份',
+        input: { hint: 'status | list | pin <片段> | rm <片段> | clear | export | import <文件>' },
+        handler: ({ agent, rawInput }) => handleCommand({
+          rawInput,
+          workspace: agent?.session?.header?.cwd ?? '',
+          store,
+          toggle,
+          config,
+          dir,
+        }),
+      })
+      log.write({ event: 'command-ready', name: 'jiuji' })
+      return disposer
+    } catch (error) {
+      log.write({ event: 'command-register-failed', error: String(error?.message ?? error) })
+      return () => {}
+    }
+  }, 'jiuji: /jiuji command')
 
   // Capture: every finished turn becomes zero or more cards.
   ctx.on('session/event', (session, event) => {

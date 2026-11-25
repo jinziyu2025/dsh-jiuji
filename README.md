@@ -74,6 +74,19 @@ node bin/jiuji.mjs import <文件> --replace  用备份整体替换现有记忆
 
 备份里包含卡片和删除记录；文件被改过会因校验和不匹配被拒绝。拷到另一台电脑导入即可迁移。
 
+**在对话里管**（不用开终端）：
+
+```
+/jiuji status            开关状态 + 卡片数
+/jiuji list [条数]        列出最近的记忆
+/jiuji pin <片段>         钉住
+/jiuji unpin <片段>       取消钉住
+/jiuji rm <片段>          删除（钉住的要先 unpin）
+/jiuji clear [--force]    清空（默认保留钉住的）
+/jiuji export [路径]      导出备份
+/jiuji import <路径>      导入备份
+```
+
 ## 用一句话控制记不记
 
 不需要命令，也不用改配置，在你那句话后面加个括号就行：
