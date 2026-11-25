@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { contentKey } from '../lib/store.js'
+import { buildBackup, mergeBackup, parseBackup } from '../lib/backup.js'
 
 const home = typeof process.env.DSH_HOME === 'string' && process.env.DSH_HOME.trim() !== ''
   ? process.env.DSH_HOME
@@ -122,6 +123,47 @@ if (commandName === 'list') {
   saveCards()
   saveTombstones()
   console.log(`已清空 ${removed.length} 张，保留钉住的 ${kept.length} 张。`)
+} else if (commandName === 'export') {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
+  const target = needle === '' ? join(process.cwd(), `jiuji-backup-${stamp}.json`) : needle
+  const backup = buildBackup({
+    cards,
+    tombstones: { ids: [...tombstoneIds], keys: [...tombstoneKeys], texts: [...tombstoneTexts] },
+  })
+  writeFileSync(target, JSON.stringify(backup, null, 1), 'utf8')
+  console.log(`已导出 ${cards.length} 张卡片到：${target}`)
+  console.log('这个文件可以拷到别的电脑，用 import 恢复。')
+} else if (commandName === 'import') {
+  if (needle === '') {
+    console.error('用法：node bin/jiuji.mjs import <备份文件> [--replace]')
+    process.exit(1)
+  }
+  if (!existsSync(needle)) {
+    console.error('找不到备份文件：' + needle)
+    process.exit(1)
+  }
+  const parsed = parseBackup(readFileSync(needle, 'utf8'))
+  if (!parsed.ok) {
+    console.error('导入失败：' + parsed.reason)
+    process.exit(1)
+  }
+  const merged = mergeBackup(
+    { cards, tombstones: { ids: [...tombstoneIds], keys: [...tombstoneKeys], texts: [...tombstoneTexts] } },
+    parsed.data,
+    { replace: force },
+  )
+  cards.length = 0
+  cards.push(...merged.cards)
+  tombstoneIds.clear()
+  tombstoneKeys.clear()
+  tombstoneTexts.clear()
+  for (const id of merged.tombstones.ids) tombstoneIds.add(id)
+  for (const key of merged.tombstones.keys) tombstoneKeys.add(key)
+  for (const text of merged.tombstones.texts) tombstoneTexts.add(text)
+  saveCards()
+  saveTombstones()
+  console.log(`导入完成：新增 ${merged.added} 张，跳过 ${merged.skipped} 张（重复或已删除），当前共 ${cards.length} 张。`)
+  if (force) console.log('（使用了 --replace：原有卡片已被备份内容替换）')
 } else {
   console.log('久记记忆库管理')
   console.log('  node bin/jiuji.mjs list')
@@ -129,6 +171,8 @@ if (commandName === 'list') {
   console.log('  node bin/jiuji.mjs unpin <id 或片段>')
   console.log('  node bin/jiuji.mjs rm <id 或片段> [--force]')
   console.log('  node bin/jiuji.mjs clear [--force]')
+  console.log('  node bin/jiuji.mjs export [文件路径]')
+  console.log('  node bin/jiuji.mjs import <备份文件> [--replace]')
   console.log(`数据目录：${dir}`)
   console.log('提示：在对话里给那句话加（标记）/（不标记）即可，不用跑命令。')
 }
