@@ -72,3 +72,24 @@ test('工作区开关会落盘', () => {
   assert.equal(reopened.effective('D:\\proj-b').capture, true)
 })
 
+
+test('全局指令会压掉工作区覆盖', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jiuji-switch-'))
+  const toggle = createSwitch(join(dir, 'switch.json'), { capture: true, recall: true })
+  // 工作区里说过"继续记"，覆盖为开
+  toggle.apply({ capture: true }, { workspace: 'D:\\proj-a' })
+  // 再说"所有工作区都别记了"
+  const pause = parseSwitchCommand('所有工作区都别记了')
+  toggle.apply(pause, { workspace: 'D:\\proj-b', scope: pause.scope })
+  assert.equal(toggle.effective('D:\\proj-a').capture, false, '全局关闭必须压过工作区覆盖')
+  assert.deepEqual(toggle.state().workspaces, {}, '工作区覆盖应被清空')
+})
+
+test('全局恢复同理压掉"先别记了"的覆盖', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jiuji-switch-'))
+  const toggle = createSwitch(join(dir, 'switch.json'), { capture: true, recall: true })
+  toggle.apply({ capture: false }, { workspace: 'D:\\proj-a' })
+  const resume = parseSwitchCommand('所有工作区都继续记')
+  toggle.apply(resume, { workspace: 'D:\\proj-b', scope: resume.scope })
+  assert.equal(toggle.effective('D:\\proj-a').capture, true)
+})
