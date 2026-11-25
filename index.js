@@ -11,6 +11,7 @@ import { createPausedStore } from './lib/paused.js'
 import { pickCardObjects, rankCards, scopeCards } from './lib/recall.js'
 import { backfillWorkspace } from './lib/backfill.js'
 import { cosine, loadSemantic } from './lib/semantic.js'
+import { relativeTime } from './lib/format.js'
 
 const MEMORY_SOURCE = 'jiuji-memory'
 const SWITCH_SOURCE = 'jiuji-switch'
@@ -43,7 +44,9 @@ function memoryText(picked) {
   const lines = ['【参考记忆 · 可能已过时；与当前对话冲突时，以当前对话为准】']
   picked.forEach((card, index) => {
     const kind = KIND_LABEL[card.kind] ?? '记忆'
-    lines.push(`${index + 1}. [${kind}] ${card.text}（来源：${sourceLabel(card.source)}）`)
+    const age = relativeTime(card.source?.createdAt)
+    const source = sourceLabel(card.source) + (age === '' ? '' : `，${age}`)
+    lines.push(`${index + 1}. [${kind}] ${card.text}（来源：${source}）`)
   })
   return lines.join('\n')
 }
@@ -118,10 +121,12 @@ export function apply(ctx, rawConfig) {
   const paused = createPausedStore(join(dir, 'paused.jsonl'))
   const semantic = { ready: false, embedder: null, vectors: new Map() }
   let indexing = false
+  let preSteps = 0
+  let sessionEvents = 0
 
   log.write({
     event: 'activate',
-    build: 12,
+    build: 13,
     active: config.enabled,
     preset: config.preset,
     scope: config.scope,
@@ -130,6 +135,7 @@ export function apply(ctx, rawConfig) {
     minScore: config.minScore,
     timeoutMs: config.timeoutMs,
     dedupeTurns: config.dedupeTurns,
+    selfCheckMinutes: config.selfCheckMinutes,
     switch: { capture: toggle.capture, recall: toggle.recall, workspaces: Object.keys(toggle.state().workspaces).length },
     semanticEnabled: config.semanticEnabled,
     semanticModel: config.semanticModel,
@@ -175,6 +181,30 @@ export function apply(ctx, rawConfig) {
 
   startSemantic()
 
+  // 启动自检：钩子改名或失效时插件会静默无反应，这里主动留一条告警。
+  if (config.selfCheckMinutes > 0) {
+    const timer = setTimeout(() => {
+      if (preSteps === 0) {
+        log.write({
+          event: 'self-check',
+          ok: false,
+          reason: 'no-pre-step',
+          minutes: config.selfCheckMinutes,
+          hint: '这段时间内没有任何对话触发钩子。可能插件未生效，或 DSH 升级后事件名变了。',
+        })
+      } else if (sessionEvents === 0) {
+        log.write({
+          event: 'self-check',
+          ok: false,
+          reason: 'no-session-event',
+          minutes: config.selfCheckMinutes,
+          hint: '召回钩子在工作，但会话事件没被捕获——记忆可能不会写入。',
+        })
+      }
+    }, config.selfCheckMinutes * 60 * 1000)
+    timer.unref?.()
+  }
+
   const scheduleBackfill = (workspace, currentSessionId) => {
     if (workspace === '' || backfilled.has(workspace)) return
     backfilled.add(workspace)
@@ -197,6 +227,7 @@ export function apply(ctx, rawConfig) {
   // Capture: every finished turn becomes zero or more cards.
   ctx.on('session/event', (session, event) => {
     if (!config.enabled) return
+    sessionEvents++
     if (event?.type === 'turn/start') {
       if (buffers.size >= MAX_BUFFERED_TURNS) buffers.clear()
       buffers.set(session.id, { turn: event.data?.turn ?? 0, users: [] })
@@ -247,6 +278,7 @@ export function apply(ctx, rawConfig) {
   // Recall: insert up to N notes after the claimed user message of the first step.
   ctx.on('agent/pre-step', async ({ agent, messages, step, turn, signal }, next) => {
     const decision = await next()
+    preSteps++
     if (!config.enabled) return decision
     if (decision.kind === 'reject' || signal?.aborted === true) return decision
     if (step !== 1) return decision
