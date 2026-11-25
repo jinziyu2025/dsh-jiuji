@@ -7,11 +7,11 @@ import { join } from 'node:path'
 import { createSwitch, findSwitchCommand, parseSwitchCommand } from '../lib/switch.js'
 
 test('短句触发词能被识别', () => {
-  assert.deepEqual(parseSwitchCommand('先别记了'), { capture: false, label: '暂停记录' })
-  assert.deepEqual(parseSwitchCommand('暂停记录。'), { capture: false, label: '暂停记录' })
-  assert.deepEqual(parseSwitchCommand('继续记'), { capture: true, label: '恢复记录' })
-  assert.deepEqual(parseSwitchCommand('关掉记忆'), { capture: false, recall: false, label: '全部关闭' })
-  assert.deepEqual(parseSwitchCommand('打开记忆！'), { capture: true, recall: true, label: '全部恢复' })
+  assert.deepEqual(parseSwitchCommand('先别记了'), { capture: false, label: '暂停记录', scope: 'workspace' })
+  assert.deepEqual(parseSwitchCommand('暂停记录。'), { capture: false, label: '暂停记录', scope: 'workspace' })
+  assert.deepEqual(parseSwitchCommand('继续记'), { capture: true, label: '恢复记录', scope: 'workspace' })
+  assert.deepEqual(parseSwitchCommand('关掉记忆'), { capture: false, recall: false, label: '记录和召回都关', scope: 'workspace' })
+  assert.deepEqual(parseSwitchCommand('打开记忆！'), { capture: true, recall: true, label: '记录和召回都恢复', scope: 'workspace' })
 })
 
 test('长句里顺带提到不算触发', () => {
@@ -37,6 +37,38 @@ test('开关状态会落盘，并跨实例生效', () => {
 
 test('同一回合里追加了说明文字也能识别', () => {
   const text = '先别记了\nYour final answer is delivered automatically if your parent is still online.'
-  assert.deepEqual(findSwitchCommand(text), { capture: false, label: '暂停记录' })
+  assert.deepEqual(findSwitchCommand(text), { capture: false, label: '暂停记录', scope: 'workspace' })
   assert.equal(findSwitchCommand('帮我看看这个问题'), null)
 })
+
+test('默认只切当前工作区，别的目录不受影响', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jiuji-switch-'))
+  const toggle = createSwitch(join(dir, 'switch.json'), { capture: true, recall: true })
+  const state = toggle.apply({ capture: false }, { workspace: 'D:\\proj-a' })
+  assert.equal(state.capture, false)
+  assert.equal(toggle.effective('D:\\proj-a').capture, false)
+  assert.equal(toggle.effective('d:/proj-a/').capture, false, '路径写法不同也算同一个工作区')
+  assert.equal(toggle.effective('D:\\proj-b').capture, true, '别的工作区不受影响')
+})
+
+test('说"所有工作区"时切全局', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jiuji-switch-'))
+  const toggle = createSwitch(join(dir, 'switch.json'), { capture: true, recall: true })
+  toggle.apply({ capture: false }, { workspace: 'D:\\proj-a' })
+  const command = parseSwitchCommand('所有工作区都别记了')
+  assert.equal(command.scope, 'all')
+  toggle.apply(command, { workspace: 'D:\\proj-b', scope: command.scope })
+  assert.equal(toggle.effective('D:\\proj-a').capture, false)
+  assert.equal(toggle.effective('D:\\proj-b').capture, false)
+  assert.equal(toggle.effective('D:\\proj-c').capture, false)
+})
+
+test('工作区开关会落盘', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jiuji-switch-'))
+  const file = join(dir, 'switch.json')
+  createSwitch(file, { capture: true, recall: true }).apply({ capture: false }, { workspace: 'D:\\proj-a' })
+  const reopened = createSwitch(file, { capture: true, recall: true })
+  assert.equal(reopened.effective('D:\\proj-a').capture, false)
+  assert.equal(reopened.effective('D:\\proj-b').capture, true)
+})
+

@@ -121,7 +121,7 @@ export function apply(ctx, rawConfig) {
 
   log.write({
     event: 'activate',
-    build: 10,
+    build: 11,
     active: config.enabled,
     preset: config.preset,
     scope: config.scope,
@@ -130,7 +130,7 @@ export function apply(ctx, rawConfig) {
     minScore: config.minScore,
     timeoutMs: config.timeoutMs,
     dedupeTurns: config.dedupeTurns,
-    switch: toggle.state(),
+    switch: { capture: toggle.capture, recall: toggle.recall, workspaces: Object.keys(toggle.state().workspaces).length },
     semanticEnabled: config.semanticEnabled,
     semanticModel: config.semanticModel,
     cards: store.all().length,
@@ -223,7 +223,7 @@ export function apply(ctx, rawConfig) {
     // 开关指令本身不是记忆
     const users = buffer.users.filter((text) => findSwitchCommand(text) === null)
     if (users.length === 0) return
-    if (!toggle.capture) {
+    if (!toggle.effective(session.header?.cwd ?? '').capture) {
       const turn = event.data?.turn ?? buffer.turn
       paused.mark(session.id, turn)
       log.write({ event: 'capture-skipped', sessionId: session.id, turn, reason: 'switch-off' })
@@ -260,9 +260,10 @@ export function apply(ctx, rawConfig) {
     // 「先别记了」「继续记」「关掉记忆」这类短句直接切开关，同时让模型知道结果。
     const command = findSwitchCommand(rawQuery)
     if (command !== null) {
-      const state = toggle.apply(command)
-      log.write({ event: 'switch', sessionId: session.id, turn, label: command.label, state })
-      const notice = `【系统】记忆开关已更新：${command.label}（记录${state.capture ? '开' : '关'} / 召回${state.recall ? '开' : '关'}）。这条指令本身不会写进记忆。`
+      const state = toggle.apply(command, { workspace, scope: command.scope })
+      log.write({ event: 'switch', sessionId: session.id, turn, workspace, label: command.label, scope: command.scope, state })
+      const where = command.scope === 'all' ? '全部工作区' : '当前工作区'
+      const notice = `【系统】记忆开关已更新：${command.label}（${where}；记录${state.capture ? '开' : '关'} / 召回${state.recall ? '开' : '关'}）。这条指令本身不会写进记忆。`
       const message = Object.freeze({
         id: randomUUID(),
         role: 'user',
@@ -276,7 +277,7 @@ export function apply(ctx, rawConfig) {
       return { ...decision, messages: entered }
     }
 
-    if (!config.recallEnabled || !toggle.recall) return decision
+    if (!config.recallEnabled || !toggle.effective(workspace).recall) return decision
 
     // Instructions and echoed memory blocks are not the question; strip them.
     const query = normalizeQuery(rawQuery)
