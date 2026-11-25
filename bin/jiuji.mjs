@@ -41,12 +41,13 @@ const writeJson = (file, value) => {
 
 const state = readJson(cardsFile, { version: 1, cards: [] })
 const cards = Array.isArray(state.cards) ? state.cards : []
-const deleted = readJson(tombstoneFile, { version: 2, ids: [], keys: [] })
+const deleted = readJson(tombstoneFile, { version: 3, ids: [], keys: [], texts: [] })
 const tombstoneIds = new Set(Array.isArray(deleted.ids) ? deleted.ids : [])
 const tombstoneKeys = new Set(Array.isArray(deleted.keys) ? deleted.keys : [])
+const tombstoneTexts = new Set(Array.isArray(deleted.texts) ? deleted.texts : [])
 
 const saveCards = () => writeJson(cardsFile, { version: 1, cards })
-const saveTombstones = () => writeJson(tombstoneFile, { version: 2, ids: [...tombstoneIds], keys: [...tombstoneKeys] })
+const saveTombstones = () => writeJson(tombstoneFile, { version: 3, ids: [...tombstoneIds], keys: [...tombstoneKeys], texts: [...tombstoneTexts] })
 
 const args = process.argv.slice(2)
 const force = args.includes('--force')
@@ -61,7 +62,8 @@ if (commandName === 'list') {
   if (cards.length === 0) console.log('记忆库是空的。')
   cards.forEach((card, index) => {
     const star = card.pinned ? '★' : ' '
-    console.log(`${String(index + 1).padStart(2)} ${star} [${card.kind}] ${card.text}`)
+    const superseded = card.supersededBy ? '⊘ ' : ''
+    console.log(`${String(index + 1).padStart(2)} ${star} ${superseded}[${card.kind}] ${card.text}`)
     console.log(`    id ${card.id}，来源 ${card.source?.sessionId ?? '?'} 第 ${card.source?.turn ?? '?'} 轮，命中 ${card.stats?.hits ?? 0} 次`)
   })
 } else if (commandName === 'pin' || commandName === 'unpin') {
@@ -100,6 +102,7 @@ if (commandName === 'list') {
   for (const card of victims) {
     tombstoneIds.add(card.id)
     tombstoneKeys.add(contentKey(card.text))
+    tombstoneTexts.add(card.text)
     const index = cards.indexOf(card)
     if (index >= 0) cards.splice(index, 1)
     console.log('已删除：' + card.text)
@@ -111,6 +114,7 @@ if (commandName === 'list') {
   for (const card of removed) {
     tombstoneIds.add(card.id)
     tombstoneKeys.add(contentKey(card.text))
+    tombstoneTexts.add(card.text)
   }
   const kept = force ? [] : cards.filter((card) => card.pinned)
   cards.length = 0
@@ -128,3 +132,4 @@ if (commandName === 'list') {
   console.log(`数据目录：${dir}`)
   console.log('提示：在对话里给那句话加（标记）/（不标记）即可，不用跑命令。')
 }
+
