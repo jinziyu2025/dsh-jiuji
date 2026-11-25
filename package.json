@@ -6,7 +6,8 @@
   "description": "Jiuji long-term memory: recalls relevant small notes from your earlier conversations and places them beside the current question.",
   "license": "MIT",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "check": "node scripts/prepublish-check.mjs --history"
   },
   "exports": {
     ".": "./index.js",

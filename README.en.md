@@ -4,7 +4,7 @@ It remembers what you already said, without being asked.
 
 Jiuji reads the conversations DSH already stores in one workspace, cuts them into small notes (facts, preferences, decisions), and — before each of your questions — puts the few most relevant notes next to that question.
 
-- Local only: no network calls, no API key, no upload
+- Local by default: no API key, no upload, no network call (the optional semantic path only downloads a model file)
 - At most 3 notes and 600 characters per turn; gives up after 300 ms instead of blocking
 - Three memory scopes: this conversation / this workspace / everything
 - Every turn is traceable: what was searched, what matched, what was injected, how long it took
