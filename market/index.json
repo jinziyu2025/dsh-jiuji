@@ -41,10 +41,10 @@
         "zh": "久记 · 长期记忆"
       },
       "description": {
-        "en": "Recalls what you said in earlier conversations and puts the few most relevant notes beside the current question. Measured: 23 questions, 20 answered first try, 0 false recalls. Local only, no API key.",
-        "zh": "自动翻出你以前说过的话，把最相关的几条放在这次提问旁边。实测：23 道题 20 道一次答对、7 道反例零误召。纯本地，不要 API Key。"
+        "en": "A new chat, and it still remembers what you decided last week. Local only, no API key. Measured: 20 of 23 questions answered first try.",
+        "zh": "新开一个对话，它还认得你上周定过什么。纯本地、不联网、不用 API Key——23 道题 20 道一次答对。"
       },
-      "icon": "https://raw.githubusercontent.com/jinziyu2025/dsh-jiuji/7b1fa2a5c393e9257d9a920f392ad79869419a62/icon.svg",
+      "icon": "https://raw.githubusercontent.com/jinziyu2025/dsh-jiuji/b4c8f4ac359a930a699616154939183eb6ca5804/icon.svg",
       "author": "jinziyu2025",
       "homepage": "https://github.com/jinziyu2025/dsh-jiuji#readme",
       "repository": {
@@ -57,7 +57,11 @@
           "long-term",
           "local",
           "recall",
-          "中文"
+          "记忆",
+          "长期记忆",
+          "上下文",
+          "跨对话",
+          "不用重复交代"
         ],
         "labels": [
           "local"
@@ -67,11 +71,11 @@
       "versions": [
         {
           "version": "0.2.3",
-          "publishTimestamp": 1795657354,
+          "publishTimestamp": 1795658957,
           "source": {
             "type": "git",
             "url": "https://github.com/jinziyu2025/dsh-jiuji.git",
-            "commit": "7b1fa2a5c393e9257d9a920f392ad79869419a62"
+            "commit": "b4c8f4ac359a930a699616154939183eb6ca5804"
           },
           "engines": {
             "dsh": ">=0.2.0"
