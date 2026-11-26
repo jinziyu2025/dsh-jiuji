@@ -46,8 +46,10 @@ function listFiles(dir) {
 
 function scan(text, where) {
   const findings = []
-  // 市场索引里的 commit 是合法内容（40 位十六进制），先替换掉再扫
-  const cleaned = String(text ?? '').replace(/"commit"\s*:\s*"[0-9a-f]{40}"/g, '"commit":"[sha]"')
+  // 市场索引里的 commit 与图标地址都含 40 位 commit，属于合法内容，先替换掉再扫
+  const cleaned = String(text ?? '')
+    .replace(/"commit"\s*:\s*"[0-9a-f]{40}"/g, '"commit":"[sha]"')
+    .replace(/\/[0-9a-f]{40}\//g, '/[sha]/')
   for (const { name, re } of CHECKS) {
     for (const match of cleaned.matchAll(re)) {
       const value = match[0]
