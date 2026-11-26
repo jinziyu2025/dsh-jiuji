@@ -46,15 +46,17 @@ function listFiles(dir) {
 
 function scan(text, where) {
   const findings = []
+  // 市场索引里的 commit 是合法内容（40 位十六进制），先替换掉再扫
+  const cleaned = String(text ?? '').replace(/"commit"\s*:\s*"[0-9a-f]{40}"/g, '"commit":"[sha]"')
   for (const { name, re } of CHECKS) {
-    for (const match of text.matchAll(re)) {
+    for (const match of cleaned.matchAll(re)) {
       const value = match[0]
       if (DUMMIES.has(value) || DUMMIES.has(value.replace(/^Bearer\s+/, ''))) continue
       findings.push(`${where}  ${name}  ${value.slice(0, 12)}…`)
     }
   }
   for (const word of deny) {
-    if (text.includes(word)) findings.push(`${where}  黑名单词  ${word}`)
+    if (cleaned.includes(word)) findings.push(`${where}  黑名单词  ${word}`)
   }
   return findings
 }
