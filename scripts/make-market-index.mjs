@@ -67,8 +67,8 @@ const index = {
       name: pkg.name,
       title: { en: 'JiuJi long-term memory', zh: '久记 · 长期记忆' },
       description: {
-        en: 'Recalls what you said in earlier conversations and puts the few most relevant notes beside the current question. Measured: 23 questions, 20 answered first try, 0 false recalls. Local only, no API key.',
-        zh: '自动翻出你以前说过的话，把最相关的几条放在这次提问旁边。实测：23 道题 20 道一次答对、7 道反例零误召。纯本地，不要 API Key。',
+        en: 'A new chat, and it still remembers what you decided last week. Local only, no API key. Measured: 20 of 23 questions answered first try.',
+        zh: '新开一个对话，它还认得你上周定过什么。纯本地、不联网、不用 API Key——23 道题 20 道一次答对。',
       },
       icon: `${rawBase}/icon.svg`,
       author: owner,
@@ -76,7 +76,7 @@ const index = {
       repository: { url: httpsUrl },
       metadata: {
         category: 'memory',
-        keywords: ['memory', 'long-term', 'local', 'recall', '中文'],
+        keywords: ['memory', 'long-term', 'local', 'recall', '记忆', '长期记忆', '上下文', '跨对话', '不用重复交代'],
         labels: ['local'],
         sortKeys: {},
       },
