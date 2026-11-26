@@ -96,11 +96,10 @@ mkdirSync(join(root, 'market'), { recursive: true })
 const target = join(root, 'market', 'index.json')
 writeFileSync(target, JSON.stringify(index, null, 2) + '\n', 'utf8')
 
-const rawIndex = `${rawBase}/market/index.json`
+const rawIndex = `https://raw.githubusercontent.com/${owner}/${repo}/main/market/index.json`
 console.log('已生成：' + target)
 console.log('仓库：' + httpsUrl)
 console.log('版本：' + version + ' @ ' + commit.slice(0, 8))
 console.log('')
-console.log('推送后，索引地址是：')
+console.log('提交并推送之后，索引地址是（用分支名，永远指向最新）：')
 console.log('  ' + rawIndex)
-console.log('（注意：这个地址指向本次 commit，改了索引要重新生成并推送）')

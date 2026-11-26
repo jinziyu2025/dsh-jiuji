@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "title": {
+    "en": "JiuJi",
+    "zh": "久记"
+  },
+  "description": {
+    "en": "Plugins by JiuJi: local long-term memory for DSH.",
+    "zh": "久记的插件：给 DSH 的本地长期记忆。"
+  },
+  "metadata": {
+    "categories": {
+      "memory": {
+        "title": {
+          "en": "Memory",
+          "zh": "记忆"
+        }
+      }
+    },
+    "labels": {
+      "local": {
+        "title": {
+          "en": "Local only",
+          "zh": "纯本地"
+        }
+      },
+      "experimental": {
+        "title": {
+          "en": "Experimental",
+          "zh": "测试版"
+        }
+      }
+    },
+    "sortKeys": {}
+  },
+  "plugins": [
+    {
+      "name": "dsh-jiuji",
+      "title": {
+        "en": "JiuJi long-term memory",
+        "zh": "久记 · 长期记忆"
+      },
+      "description": {
+        "en": "Recalls what you said in earlier conversations and puts the few most relevant notes beside the current question. Measured: 23 questions, 20 answered first try, 0 false recalls. Local only, no API key.",
+        "zh": "自动翻出你以前说过的话，把最相关的几条放在这次提问旁边。实测：23 道题 20 道一次答对、7 道反例零误召。纯本地，不要 API Key。"
+      },
+      "icon": "https://raw.githubusercontent.com/jinziyu2025/dsh-jiuji/660ded23add9c0003fdc8575f3266bcf0e3a89dd/icon.svg",
+      "author": "jinziyu2025",
+      "homepage": "https://github.com/jinziyu2025/dsh-jiuji#readme",
+      "repository": {
+        "url": "https://github.com/jinziyu2025/dsh-jiuji"
+      },
+      "metadata": {
+        "category": "memory",
+        "keywords": [
+          "memory",
+          "long-term",
+          "local",
+          "recall",
+          "中文"
+        ],
+        "labels": [
+          "local"
+        ],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.2.2",
+          "publishTimestamp": 1795653352,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/jinziyu2025/dsh-jiuji.git",
+            "commit": "660ded23add9c0003fdc8575f3266bcf0e3a89dd"
+          },
+          "engines": {
+            "dsh": ">=0.2.0"
+          }
+        }
+      ]
+    }
+  ]
+}
