@@ -44,7 +44,7 @@
         "en": "Recalls what you said in earlier conversations and puts the few most relevant notes beside the current question. Measured: 23 questions, 20 answered first try, 0 false recalls. Local only, no API key.",
         "zh": "自动翻出你以前说过的话，把最相关的几条放在这次提问旁边。实测：23 道题 20 道一次答对、7 道反例零误召。纯本地，不要 API Key。"
       },
-      "icon": "https://raw.githubusercontent.com/jinziyu2025/dsh-jiuji/660ded23add9c0003fdc8575f3266bcf0e3a89dd/icon.svg",
+      "icon": "https://raw.githubusercontent.com/jinziyu2025/dsh-jiuji/7b1fa2a5c393e9257d9a920f392ad79869419a62/icon.svg",
       "author": "jinziyu2025",
       "homepage": "https://github.com/jinziyu2025/dsh-jiuji#readme",
       "repository": {
@@ -66,12 +66,12 @@
       },
       "versions": [
         {
-          "version": "0.2.2",
-          "publishTimestamp": 1795653352,
+          "version": "0.2.3",
+          "publishTimestamp": 1795657354,
           "source": {
             "type": "git",
             "url": "https://github.com/jinziyu2025/dsh-jiuji.git",
-            "commit": "660ded23add9c0003fdc8575f3266bcf0e3a89dd"
+            "commit": "7b1fa2a5c393e9257d9a920f392ad79869419a62"
           },
           "engines": {
             "dsh": ">=0.2.0"
