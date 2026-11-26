@@ -37,9 +37,9 @@ A preset only fills fields you left unset; an explicit value always wins.
 
 | Preset | Max notes | Keyword floor | Semantic floor / margin | Measured |
 |---|---|---|---|---|
-| `conservative` | 1 | 1.0 | 0.62 / 0.10 | injected 13 times, all correct, zero noise |
-| `balanced` | 3 | 0.8 | 0.55 / 0.05 | hit@1 13/16, noise 21% |
-| `aggressive` | 3 | 0.6 | 0.52 / 0.04 | same hits as balanced, noise 44% |
+| `conservative` | 1 | 1.0 | 0.62 / 0.10 | hit@1 20/23, zero noise |
+| `balanced` | 3 | 0.8 | 0.55 / 0.05 | hit@1 20/23, noise 20% |
+| `aggressive` | 3 | 0.6 | 0.52 / 0.04 | same hits as balanced, noise 20% |
 
 ## Data
 
