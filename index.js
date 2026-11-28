@@ -4,7 +4,9 @@ import { dataDir, normalizeConfig } from './lib/config.js'
 import { createStore } from './lib/store.js'
 import { createRecallLog } from './lib/log.js'
 import { createRecentInjections } from './lib/dedupe.js'
-import { extractFromTurn, normalizeQuery } from './lib/extract.js'
+import { extractFromTurn, makeCard, normalizeQuery } from './lib/extract.js'
+import { distillText, parseDistillCards } from './lib/distill.js'
+import { findBrief } from './lib/brief.js'
 import { isSensitive } from './lib/sensitive.js'
 import { createSwitch, findSwitchCommand } from './lib/switch.js'
 import { createPausedStore } from './lib/paused.js'
@@ -123,6 +125,9 @@ export function apply(ctx, rawConfig) {
   const toggle = createSwitch(join(dir, 'switch.json'), { capture: config.captureEnabled, recall: config.recallEnabled })
   const paused = createPausedStore(join(dir, 'paused.jsonl'))
   const semantic = { ready: false, embedder: null, vectors: new Map() }
+  /** provider/model actually used by the session, so distillation avoids its own routing config. */
+  const targets = new Map()
+  const briefShown = new Set()
   let indexing = false
   let preSteps = 0
   let sessionEvents = 0
@@ -223,6 +228,68 @@ export function apply(ctx, rawConfig) {
     timer.unref?.()
   }
 
+  const resolveTarget = (sessionId) => {
+    if (config.distillProvider !== '' && config.distillModel !== '') {
+      return { provider: config.distillProvider, model: config.distillModel }
+    }
+    return targets.get(sessionId) ?? null
+  }
+
+  /**
+   * 0.3.0: ask the session's own model to condense one finished turn into cards.
+   * Asynchronous on purpose — the turn has already been captured, so a slow or
+   * failed call costs nothing but a log line.
+   */
+  const runDistill = async ({ sessionId, users, turn, createdAt, workspace }) => {
+    const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+    if (llm === undefined || typeof llm?.stream !== 'function') {
+      log.write({ event: 'distill-skipped', reason: 'no-llm-service' })
+      return
+    }
+    const target = resolveTarget(sessionId)
+    if (target === null || target.model === undefined || target.model === '') {
+      log.write({ event: 'distill-skipped', reason: 'no-model', hint: '配置 distillProvider/distillModel，或先发一条消息让插件记住当前模型' })
+      return
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), config.distillTimeoutMs)
+    timer.unref?.()
+    const startedAt = Date.now()
+    try {
+      const raw = await distillText({
+        llm,
+        provider: target.provider,
+        model: target.model,
+        users,
+        signal: controller.signal,
+      })
+      const parsed = parseDistillCards(raw, { max: config.distillMaxPerTurn })
+      let added = 0
+      for (const item of parsed) {
+        if (isSensitive(item.text)) continue
+        const card = makeCard({
+          kind: item.kind,
+          text: item.text,
+          source: { sessionId, workspace, turn, createdAt },
+        })
+        if (store.add(card) === 'added') added++
+      }
+      log.write({
+        event: 'distill', sessionId, turn, provider: target.provider, model: target.model,
+        cards: parsed.length, added, elapsedMs: Date.now() - startedAt,
+      })
+      if (added > 0) void ensureVectors()
+    } catch (error) {
+      log.write({
+        event: 'distill-failed', sessionId, turn,
+        error: String(error?.message ?? error).slice(0, 200),
+        elapsedMs: Date.now() - startedAt,
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   ctx.effect(() => () => {
     store.flush()
   }, 'jiuji: flush card store')
@@ -301,6 +368,16 @@ export function apply(ctx, rawConfig) {
       log.write({ event: 'capture', sessionId: session.id, turn: event.data?.turn, cards: cards.length, added })
       void ensureVectors()
     }
+    // 0.3.0: the model pass runs after the rule pass, and only when asked.
+    if (config.distillEnabled) {
+      void runDistill({
+        sessionId: session.id,
+        users,
+        turn: event.data?.turn ?? buffer.turn,
+        createdAt: new Date(event.time ?? Date.now()).toISOString(),
+        workspace: session.header?.cwd ?? '',
+      })
+    }
   })
 
   // Recall: insert up to N notes after the claimed user message of the first step.
@@ -314,6 +391,11 @@ export function apply(ctx, rawConfig) {
     const session = agent.session
     const workspace = session.header?.cwd ?? ''
     scheduleBackfill(workspace, session.id)
+
+    // Remember the routed model so distillation reuses it instead of guessing.
+    if (typeof agent.options?.provider === 'string' && agent.options.provider !== '') {
+      targets.set(session.id, { provider: agent.options.provider, model: agent.options.model })
+    }
 
     const rawQuery = lastUserText(messages)
 
@@ -390,9 +472,18 @@ export function apply(ctx, rawConfig) {
       log.write({ event: 'redacted', sessionId: session.id, cards: sensitive.map((card) => card.id) })
     }
 
+    // 0.3.2: the workspace brief leads the first step of a session, once.
+    const brief = config.briefEnabled && !briefShown.has(session.id)
+      ? findBrief(store.all(), workspace)
+      : null
+
     // Do not repeat the same note turn after turn.
     const beforeDedupe = picked.length
     picked = recent.filter(session.id, picked, turn)
+    if (brief !== null && !isSensitive(brief.text)) {
+      picked = [brief, ...picked.filter((card) => card.id !== brief.id)].slice(0, config.maxItems)
+    }
+    if (config.briefEnabled) briefShown.add(session.id)
     if (picked.length === 0 && beforeDedupe > 0) {
       log.write({ event: 'recall', sessionId: session.id, workspace, scope: config.scope, query, injected: false, reason: 'dedupe', elapsedMs, candidates })
       return decision

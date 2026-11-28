@@ -45,6 +45,13 @@ Plugins → Add plugin → 填入本仓库的绝对路径
 | `semanticEnabled` | `false` | 本地语义检索开关（需本机运行时 + 模型） |
 | `semanticRuntime` | `''` | 运行时目录（含 `index.mjs`），空则关闭语义 |
 | `semanticModel` | `bge-base-zh-v1.5` | 本地 ONNX 模型 |
+| `distillEnabled` | `false` | 模型提炼总开关（开着会多一次模型请求） |
+| `distillProvider` / `distillModel` | `''` | 留给提炼用的模型；空则跟随当前会话 |
+| `distillMaxPerTurn` | `3` | 每轮最多新增几张提炼卡 |
+| `distillTimeoutMs` | `30000` | 提炼死线，超时放弃 |
+| `consolidateSimilarity` | `0.72` | 复盘判定"近重复"的相似度门槛 |
+| `briefEnabled` | `true` | 新会话开头带项目摘要卡 |
+| `briefCharBudget` | `320` | 摘要卡字数上限 |
 
 预设只填你没显式写的字段，显式写了的以你为准：
 
@@ -89,7 +96,42 @@ node bin/jiuji.mjs import <文件> --replace  用备份整体替换现有记忆
 /jiuji clear [--force]    清空（默认保留钉住的）
 /jiuji export [路径]      导出备份
 /jiuji import <路径>      导入备份
+/jiuji brief              重建本工作区的「项目摘要」卡
+/jiuji review             复盘：列出近重复，只出计划不改数据
+/jiuji apply              执行复盘计划（先自动快照）
+/jiuji undo               撤销上一次 apply
 ```
+
+## 三件进阶功能（默认都不打扰你）
+
+**① 模型提炼**（`distillEnabled`，默认关）
+
+规则抽取只认"带明显信号"的句子，换个说法就漏。开了这个开关，每轮结束后会用**你自己配的模型**再读一遍，把"其实是在定规则"的话也提炼成卡片。
+
+- 异步跑，失败只写日志，不会卡住或改动这一轮对话
+- 提炼出的候选仍要过三关：敏感词打码、内容去重、同主题取代
+- 默认跟随本次会话正在用的模型；想指定便宜的就写 `distillProvider` / `distillModel`
+- **会多一次模型请求，花的是你自己的 token**
+
+**② 复盘合并**（`/jiuji review` → `apply` → 可 `undo`）
+
+卡片攒久了会出现「同一件事说了三遍」。复盘把近重复的找出来，只出计划：
+
+```
+/jiuji review     # 看：保留哪张、合并掉哪张
+/jiuji apply      # 执行：被合并的标成"已被取代"，不删除
+/jiuji undo       # 后悔了：还原到 apply 之前
+```
+
+钉住的卡、已被取代的卡、别的工作区的卡，都不会被动。每次 apply 前自动留快照，最多留 3 份。
+
+**③ 项目摘要**（`briefEnabled`，默认开）
+
+新开一个会话时，先带一张「这个项目定了什么」的摘要卡，省得模型连基本情况都要重问。用 `/jiuji brief` 手动重建。
+
+- 纯本地拼接（钉住的优先，再按时间近远），不调用模型
+- 每个工作区一张；按 `briefCharBudget`（默认 320 字）裁剪
+- 只在会话第一步注入一次，和正常召回共用条数上限
 
 ## 用一句话控制记不记
 
