@@ -245,6 +245,17 @@ export function apply(ctx, rawConfig) {
     return targets.get(sessionId) ?? null
   }
 
+  /** Store distilled candidates under the same rules as the rule extractor. */
+  const storeDistilled = (parsed, source) => {
+    let added = 0
+    for (const item of parsed) {
+      if (isSensitive(item.text)) continue
+      const card = makeCard({ kind: item.kind, text: item.text, source })
+      if (store.add(card) === 'added') added++
+    }
+    return added
+  }
+
   /**
    * 0.3.0: ask the session's own model to condense one finished turn into cards.
    * Asynchronous on purpose — the turn has already been captured, so a slow or
@@ -278,16 +289,7 @@ export function apply(ctx, rawConfig) {
         signal: controller.signal,
       })
       const parsed = parseDistillCards(result.text, { max: config.distillMaxPerTurn })
-      let added = 0
-      for (const item of parsed) {
-        if (isSensitive(item.text)) continue
-        const card = makeCard({
-          kind: item.kind,
-          text: item.text,
-          source: { sessionId, workspace, turn, createdAt },
-        })
-        if (store.add(card) === 'added') added++
-      }
+      const added = storeDistilled(parsed, { sessionId, workspace, turn, createdAt })
       log.write({
         event: 'distill', sessionId, turn, provider: target.provider, model: target.model, mode,
         finish: result.finishKind, chars: result.text.length,

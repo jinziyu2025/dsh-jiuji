@@ -13,6 +13,8 @@ DSH（DeepSeek Harness）的本地长期记忆插件：把会话里你说过的*
 
 数字、方法、能兜住的输入变形、以及做不到什么，都写在 [QUALITY.md](QUALITY.md) 里——23 道有标准答案的问题，20 道第一条答对，7 道反例零误召。
 
+**想更准就把语义模型换大**：`semanticModel: 'Xenova/bge-large-zh-v1.5'`（312 MB，同一套题 22/23 第一名答对、23/23 前三名命中、零漏召，代价是噪音 28%、单次查询 20ms）。**换完别改门槛**，实测调严会把好处抵消。
+
 ## 安装
 
 **本地目录安装**（开发时用）
@@ -44,7 +46,7 @@ Plugins → Add plugin → 填入本仓库的绝对路径
 | `dedupeTurns` | `3` | 同一张卡在多少轮内不重复注入（0 = 关） |
 | `semanticEnabled` | `false` | 本地语义检索开关（需本机运行时 + 模型） |
 | `semanticRuntime` | `''` | 运行时目录（含 `index.mjs`），空则关闭语义 |
-| `semanticModel` | `bge-base-zh-v1.5` | 本地 ONNX 模型 |
+| `semanticModel` | `bge-base-zh-v1.5` | 本地 ONNX 模型；换 `bge-large-zh-v1.5` 更准（见下） |
 | `distillEnabled` | `false` | 模型提炼总开关（开着会多一次模型请求） |
 | `distillProvider` / `distillModel` | `''` | 留给提炼用的模型；空则跟随当前会话 |
 | `distillMaxPerTurn` | `3` | 每轮最多新增几张提炼卡 |
