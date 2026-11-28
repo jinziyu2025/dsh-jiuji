@@ -103,12 +103,13 @@ node bin/jiuji.mjs import <文件> --replace  用备份整体替换现有记忆
 /jiuji export [路径]      导出备份
 /jiuji import <路径>      导入备份
 /jiuji brief              重建本工作区的「项目摘要」卡
+/jiuji model              看语义模型状态；model small / model large 下载并切换
 /jiuji review             复盘：列出近重复，只出计划不改数据
 /jiuji apply              执行复盘计划（先自动快照）
 /jiuji undo               撤销上一次 apply
 ```
 
-## 三件进阶功能（默认都不打扰你）
+## 进阶功能（默认都不打扰你）
 
 **① 模型提炼**（`distillEnabled`，默认关）
 
@@ -147,6 +148,20 @@ node bin/jiuji.mjs import <文件> --replace  用备份整体替换现有记忆
 - 纯本地拼接（钉住的优先，再按时间近远），不调用模型
 - 每个工作区一张；按 `briefCharBudget`（默认 320 字）裁剪
 - 只在会话第一步注入一次，和正常召回共用条数上限
+
+**④ 换语义模型（`/jiuji model`）**
+
+想让它"换个说法也能搜到"，就得有个本地小模型。两个可选：
+
+| 命令 | 下载量 | 效果 |
+|---|---|---|
+| `/jiuji model small` | 98 MB | 默认；23 题里第一名答对 20 |
+| `/jiuji model large` | 312 MB | 第一名答对 22、前三名 23、零漏召 |
+
+- 打 `/jiuji model` 看当前状态和进度，`small` / `large` 会下载并**自动切换、自动重建索引**，不用重启
+- 下载前会先检查"运行时"（跑模型的那套东西）在不在；不在会直接告诉你，而不是让你白下 312 MB
+- 选择记在 `~/.dsh/jiuji/model.json`，比配置文件优先；换回小模型随时可以
+- **换完别去改门槛**（`semanticMinScore` / `semanticMargin`），实测调严会把大模型的好处抵消
 
 ## 用一句话控制记不记
 

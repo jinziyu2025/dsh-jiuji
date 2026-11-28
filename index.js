@@ -7,6 +7,13 @@ import { createRecentInjections } from './lib/dedupe.js'
 import { extractFromTurn, makeCard, normalizeQuery } from './lib/extract.js'
 import { distillText, parseDistillCards, pickDistillMode } from './lib/distill.js'
 import { findBrief } from './lib/brief.js'
+import {
+  downloadModel,
+  formatModelStatus,
+  planModelAction,
+  resolveModel,
+  writeOverride,
+} from './lib/model-manager.js'
 import { isSensitive } from './lib/sensitive.js'
 import { createSwitch, findSwitchCommand } from './lib/switch.js'
 import { createPausedStore } from './lib/paused.js'
@@ -141,6 +148,12 @@ export function apply(ctx, rawConfig) {
   let indexing = false
   let preSteps = 0
   let sessionEvents = 0
+  /** Set while `/jiuji model` downloads, so status can report progress. */
+  let downloading = null
+
+  // A model chosen through `/jiuji model` outranks the patch config, so users
+  // never have to edit YAML to switch sizes.
+  config.semanticModel = resolveModel(dir, config.semanticModel)
 
   log.write({
     event: 'activate',
@@ -195,6 +208,80 @@ export function apply(ctx, rawConfig) {
       await ensureVectors()
     }, 400)
     timer.unref?.()
+  }
+
+  /** Swap the embedder in place: no restart, no stale vectors left behind. */
+  const switchModel = async (model) => {
+    if (config.semanticRuntime === '') return false
+    semantic.ready = false
+    semantic.embedder = null
+    semantic.vectors.clear()
+    const embedder = await loadSemantic({
+      runtimePath: config.semanticRuntime,
+      model,
+      cacheDir: config.semanticCacheDir,
+      remoteHost: config.semanticRemoteHost,
+      log,
+    })
+    if (embedder === null) return false
+    config.semanticModel = model
+    semantic.embedder = embedder
+    semantic.ready = true
+    writeOverride(dir, model)
+    log.write({ event: 'model-switched', model })
+    await ensureVectors()
+    return true
+  }
+
+  /**
+   * `/jiuji model <id>`: decide synchronously so the command can answer at once,
+   * then download in the background and report progress through the log.
+   */
+  const startModelDownload = (choiceId) => {
+    const plan = planModelAction({
+      runtimePath: config.semanticRuntime,
+      cacheDir: config.semanticCacheDir,
+      choiceId,
+    })
+    if (!plan.ok) return { kind: 'error', text: plan.reason }
+    if (plan.action === 'none') {
+      return { kind: 'success', text: '保持只用字面检索。要彻底关掉语义，把 semanticEnabled 设为 false。' }
+    }
+    if (plan.action === 'already') {
+      void switchModel(plan.choice.model).then((ok) => {
+        log.write({ event: ok ? 'model-switched' : 'model-switch-failed', model: plan.choice.model })
+      })
+      return { kind: 'success', text: `模型已在本地，正在切换：${plan.choice.model}` }
+    }
+    if (downloading !== null) {
+      return { kind: 'error', text: `已经在下载 ${downloading.model} 了（${downloading.percent}%），等它完成。` }
+    }
+
+    const choice = plan.choice
+    downloading = { model: choice.model, percent: 0 }
+    log.write({ event: 'model-download-start', model: choice.model, sizeMB: choice.sizeMB })
+    void (async () => {
+      try {
+        await downloadModel({
+          cacheDir: config.semanticCacheDir,
+          model: choice.model,
+          remoteHost: config.semanticRemoteHost,
+          onProgress: (done, total) => {
+            if (total > 0) downloading.percent = Math.min(99, Math.floor((done / total) * 100))
+          },
+        })
+        downloading = null
+        const ok = await switchModel(choice.model)
+        log.write({ event: ok ? 'model-download-done' : 'model-switch-failed', model: choice.model })
+      } catch (error) {
+        downloading = null
+        log.write({ event: 'model-download-failed', model: choice.model, error: String(error?.message ?? error).slice(0, 200) })
+      }
+    })()
+    return {
+      kind: 'success',
+      text: `开始下载 ${choice.model}（约 ${choice.sizeMB} MB）。完成后会自动切换并重建索引；随时打 /jiuji model 看进度。`,
+    }
   }
 
   startSemantic()
@@ -326,6 +413,15 @@ export function apply(ctx, rawConfig) {
           toggle,
           config,
           dir,
+          models: {
+            status: () => formatModelStatus({
+              runtimePath: config.semanticRuntime,
+              cacheDir: config.semanticCacheDir,
+              currentModel: config.semanticModel,
+              downloading,
+            }),
+            start: startModelDownload,
+          },
         }),
       })
       log.write({ event: 'command-ready', name: 'jiuji' })
