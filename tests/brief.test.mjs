@@ -34,6 +34,30 @@ test('摘要先放钉住的，再放最近的，只取本工作区', () => {
   assert.ok(!brief.text.includes('别的项目'))
 })
 
+test('摘要先放结论（决定/偏好），再放事实，钉住的最前', () => {
+  const cards = [
+    card('这是三天前的一条事实记录', { kind: 'fact', at: '2026-03-01T00:00:00.000Z' }),
+    card('以后界面都用深色', { kind: 'preference', pinned: true, at: '2026-01-01T00:00:00.000Z' }),
+    card('导出先做 PNG', { kind: 'decision', at: '2026-02-01T00:00:00.000Z' }),
+  ]
+  const brief = buildBrief(cards, { workspace: 'D:\\p' })
+  const lines = brief.text.split('\n').slice(1)
+  assert.ok(lines[0].includes('以后界面都用深色'))
+  assert.ok(lines[1].includes('导出先做 PNG'))
+  assert.ok(lines[2].includes('这是三天前的一条事实记录'))
+})
+
+test('描述对话本身的卡片不进摘要', () => {
+  const cards = [
+    card('用户询问记忆功能是否只限当前工作区', { kind: 'fact' }),
+    card('我询问了发布流程', { kind: 'fact' }),
+    card('导出先做 PNG', { kind: 'decision' }),
+  ]
+  const brief = buildBrief(cards, { workspace: 'D:\\p' })
+  assert.equal(brief.text.split('\n').length, 2)
+  assert.ok(brief.text.includes('导出先做 PNG'))
+})
+
 test('超过字数预算的长卡会被跳过，而不是截断', () => {
   const cards = [
     card('短句一号', { at: '2026-03-01T00:00:00.000Z' }),
