@@ -49,6 +49,10 @@ Plugins → Add plugin → 填入本仓库的绝对路径
 | `distillProvider` / `distillModel` | `''` | 留给提炼用的模型；空则跟随当前会话 |
 | `distillMaxPerTurn` | `3` | 每轮最多新增几张提炼卡 |
 | `distillTimeoutMs` | `30000` | 提炼死线，超时放弃 |
+| `distillMode` | `auto` | 短话按"陈述"提炼；贴长正文按"素材"提炼 |
+| `distillMaterialMinChars` | `900` | 多长的一段话算"正文素材" |
+| `distillMaxTokens` | `1200` | 提炼的输出上限（太小会被思考过程吃光） |
+| `distillReasoning` | `off` | 提炼关掉深度思考：更快、更省 |
 | `consolidateSimilarity` | `0.72` | 复盘判定"近重复"的相似度门槛 |
 | `briefEnabled` | `true` | 新会话开头带项目摘要卡 |
 | `briefCharBudget` | `320` | 摘要卡字数上限 |
@@ -112,6 +116,15 @@ node bin/jiuji.mjs import <文件> --replace  用备份整体替换现有记忆
 - 提炼出的候选仍要过三关：敏感词打码、内容去重、同主题取代
 - 默认跟随本次会话正在用的模型；想指定便宜的就写 `distillProvider` / `distillModel`
 - **会多一次模型请求，花的是你自己的 token**
+
+**两种提炼模式**（按长度自动切换，也能强制）：
+
+| 模式 | 什么时候用 | 提炼什么 |
+|---|---|---|
+| 陈述 `statement` | 你正常说话、定要求 | 你说的决定、偏好、事实 |
+| 素材 `material` | 你贴一段正文（小说、剧本、文档） | 人物、世界观规则、关键事件、主题 |
+
+贴一段四千字的小说进去，陈述模式会说"这里没有用户的话"，一条都不出；素材模式能提出九条设定。规则抽取对长文一律跳过，所以长素材只有走素材模式才记得住。
 
 **② 复盘合并**（`/jiuji review` → `apply` → 可 `undo`）
 

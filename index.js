@@ -5,7 +5,7 @@ import { createStore } from './lib/store.js'
 import { createRecallLog } from './lib/log.js'
 import { createRecentInjections } from './lib/dedupe.js'
 import { extractFromTurn, makeCard, normalizeQuery } from './lib/extract.js'
-import { distillText, parseDistillCards } from './lib/distill.js'
+import { distillText, parseDistillCards, pickDistillMode } from './lib/distill.js'
 import { findBrief } from './lib/brief.js'
 import { isSensitive } from './lib/sensitive.js'
 import { createSwitch, findSwitchCommand } from './lib/switch.js'
@@ -266,14 +266,18 @@ export function apply(ctx, rawConfig) {
     timer.unref?.()
     const startedAt = Date.now()
     try {
-      const raw = await distillText({
+      const mode = pickDistillMode(users, { mode: config.distillMode, minChars: config.distillMaterialMinChars })
+      const result = await distillText({
         llm,
         provider: target.provider,
         model: target.model,
         users,
+        mode,
+        maxTokens: config.distillMaxTokens,
+        reasoningEffort: config.distillReasoning,
         signal: controller.signal,
       })
-      const parsed = parseDistillCards(raw, { max: config.distillMaxPerTurn })
+      const parsed = parseDistillCards(result.text, { max: config.distillMaxPerTurn })
       let added = 0
       for (const item of parsed) {
         if (isSensitive(item.text)) continue
@@ -285,7 +289,8 @@ export function apply(ctx, rawConfig) {
         if (store.add(card) === 'added') added++
       }
       log.write({
-        event: 'distill', sessionId, turn, provider: target.provider, model: target.model,
+        event: 'distill', sessionId, turn, provider: target.provider, model: target.model, mode,
+        finish: result.finishKind, chars: result.text.length,
         cards: parsed.length, added, elapsedMs: Date.now() - startedAt,
       })
       if (added > 0) void ensureVectors()
