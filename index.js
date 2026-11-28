@@ -23,17 +23,27 @@ export const inject = ['commands']
 const KIND_LABEL = { fact: '事实', preference: '偏好', decision: '决定', artifact: '产出' }
 const MAX_BUFFERED_TURNS = 64
 
+/**
+ * Text of one message's content, tolerating every shape a provider or an older
+ * session might have stored: a string, a missing array, or parts without text.
+ */
+export function messageText(content) {
+  if (typeof content === 'string') return content.trim()
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((part) => (part !== null && typeof part === 'object' && typeof part.text === 'string' ? part.text : ''))
+    .filter((text) => text !== '')
+    .join('\n')
+    .trim()
+}
+
 /** The last real user text in the batch; our own injected notes are not input. */
 function lastUserText(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
     if (message?.role !== 'user') continue
     if (message.source?.kind === MEMORY_SOURCE || message.source?.kind === SWITCH_SOURCE) continue
-    const text = (message.content ?? [])
-      .filter((part) => part?.type === 'text')
-      .map((part) => part.text)
-      .join('\n')
-      .trim()
+    const text = messageText(message.content)
     if (text !== '') return text
   }
   return ''
@@ -51,7 +61,7 @@ function memoryText(picked) {
     const kind = KIND_LABEL[card.kind] ?? '记忆'
     const age = relativeTime(card.source?.createdAt)
     const source = sourceLabel(card.source) + (age === '' ? '' : `，${age}`)
-    lines.push(`${index + 1}. [${kind}] ${card.text}（来源：${source}）`)
+    lines.push(`${index + 1}. [${kind}] ${card?.text ?? ''}（来源：${source}）`)
   })
   return lines.join('\n')
 }
@@ -323,6 +333,7 @@ export function apply(ctx, rawConfig) {
   ctx.on('session/event', (session, event) => {
     if (!config.enabled) return
     sessionEvents++
+    try {
     if (event?.type === 'turn/start') {
       if (buffers.size >= MAX_BUFFERED_TURNS) buffers.clear()
       buffers.set(session.id, { turn: event.data?.turn ?? 0, users: [] })
@@ -332,11 +343,8 @@ export function apply(ctx, rawConfig) {
       // Only real typed input is a memory. Runtime context, skill catalogs, time
       // notices, injected notes, and subagent notices share the user role.
       if (event.data?.source?.kind !== 'user') return
-      const text = (event.data?.content ?? [])
-        .filter((part) => part?.type === 'text')
-        .map((part) => part.text)
-        .join('\n')
-      if (text.trim() === '') return
+      const text = messageText(event.data?.content)
+      if (text === '') return
       const buffer = buffers.get(session.id) ?? { turn: 0, users: [] }
       buffer.users.push(text)
       buffers.set(session.id, buffer)
@@ -378,6 +386,15 @@ export function apply(ctx, rawConfig) {
         workspace: session.header?.cwd ?? '',
       })
     }
+    } catch (error) {
+      // Capture failures are logged, never thrown into the session.
+      log.write({
+        event: 'hook-error',
+        hook: 'session/event',
+        error: String(error?.message ?? error).slice(0, 300),
+        stack: String(error?.stack ?? '').split('\n').slice(0, 4).join(' | ').slice(0, 600),
+      })
+    }
   })
 
   // Recall: insert up to N notes after the claimed user message of the first step.
@@ -385,6 +402,7 @@ export function apply(ctx, rawConfig) {
     const decision = await next()
     preSteps++
     if (!config.enabled) return decision
+    try {
     if (decision.kind === 'reject' || signal?.aborted === true) return decision
     if (step !== 1) return decision
 
@@ -466,9 +484,9 @@ export function apply(ctx, rawConfig) {
 
     // Never inject a credential, even if an old card slipped through capture.
     let picked = result.cards
-    const sensitive = picked.filter((card) => isSensitive(card.text))
+    const sensitive = picked.filter((card) => isSensitive(card?.text ?? ''))
     if (sensitive.length > 0) {
-      picked = picked.filter((card) => !isSensitive(card.text))
+      picked = picked.filter((card) => !isSensitive(card?.text ?? ''))
       log.write({ event: 'redacted', sessionId: session.id, cards: sensitive.map((card) => card.id) })
     }
 
@@ -527,5 +545,16 @@ export function apply(ctx, rawConfig) {
     })
 
     return { ...decision, messages: entered }
+    } catch (error) {
+      // A bug in this hook must never break the user's turn: log it and continue
+      // with the untouched message batch.
+      log.write({
+        event: 'hook-error',
+        hook: 'agent/pre-step',
+        error: String(error?.message ?? error).slice(0, 300),
+        stack: String(error?.stack ?? '').split('\n').slice(0, 4).join(' | ').slice(0, 600),
+      })
+      return decision
+    }
   }, { prepend: true })
 }
