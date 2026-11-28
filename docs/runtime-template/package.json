@@ -1,0 +1,9 @@
+{
+  "name": "jiuji-local-runtime",
+  "private": true,
+  "type": "module",
+  "description": "Jiuji 的本地语义运行时（不属于插件包，单独一份目录）",
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1"
+  }
+}

@@ -22,11 +22,13 @@ import { buildOnboardingNotice, markOnboarded, onboardingDone } from './lib/onbo
 import {
   downloadModel,
   formatModelStatus,
+  modelInstalled,
   planModelAction,
   resolveModel,
   writeOverride,
 } from './lib/model-manager.js'
 import { isSensitive } from './lib/sensitive.js'
+import { runDoctor } from './lib/model-doctor.js'
 import { createSwitch, findSwitchCommand } from './lib/switch.js'
 import { createPausedStore } from './lib/paused.js'
 import { handleCommand } from './lib/commands.js'
@@ -501,6 +503,13 @@ export function apply(ctx, rawConfig) {
               downloading,
             }),
             start: startModelDownload,
+            doctor: () => runDoctor({
+              runtimePath: config.semanticRuntime,
+              model: config.semanticModel,
+              cacheDir: config.semanticCacheDir,
+              remoteHost: config.semanticRemoteHost,
+              log,
+            }),
           },
           stateInfo: (ws) => ({
             enabled: config.stateEnabled,
@@ -623,9 +632,18 @@ export function apply(ctx, rawConfig) {
       return insertNote({ decision, messages, text: notice, source: { kind: SWITCH_SOURCE } })
     }
 
-    // First run: say what this is, and that a local model is optional.
+    // First run only, and only while the local model is still missing: telling a
+    // user who already runs the semantic path to install it again is noise.
     if (config.onboardNotice && !onboardingDone(dir)) {
       markOnboarded(dir)
+      if (config.semanticEnabled || modelInstalled(config.semanticCacheDir, config.semanticModel)) {
+        log.write({
+          event: 'onboard-skipped',
+          sessionId: session.id,
+          reason: config.semanticEnabled ? 'semantic-on' : 'model-installed',
+        })
+        return decision
+      }
       log.write({ event: 'onboard-notice', sessionId: session.id })
       return insertNote({ decision, messages, text: buildOnboardingNotice(), source: { kind: NOTICE_SOURCE } })
     }

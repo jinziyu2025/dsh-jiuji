@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
+  EXPECTED_RUNTIME_VERSION,
   MODEL_CHOICES,
   MODEL_FILES,
   downloadModel,
@@ -14,6 +15,7 @@ import {
   modelInstalled,
   planModelAction,
   readOverride,
+  readRuntimeVersion,
   resolveModel,
   runtimeReady,
   writeOverride,
@@ -74,6 +76,15 @@ test('计划：未知选项、关掉、缺运行时、已下载、需下载', ()
   assert.equal(planModelAction({ runtimePath: runtime, cacheDir: cache, choiceId: 'large' }).action, 'already')
 })
 
+test('缺运行时的提示要给出下一步，而不是只说"没装好"', () => {
+  const plan = planModelAction({ runtimePath: '', cacheDir: temp(), choiceId: 'large' })
+  assert.equal(plan.ok, false)
+  assert.equal(plan.action, 'none')
+  assert.ok(plan.reason.includes('index.mjs'))
+  assert.ok(plan.reason.includes('npm install'))
+  assert.ok(plan.reason.includes('docs/MODEL.md'))
+})
+
 test('下载地址与落盘位置一一对应', () => {
   const plan = filePlan({ cacheDir: 'C:\\cache', model: 'Xenova/bge-large-zh-v1.5', remoteHost: 'https://hf-mirror.com' })
   assert.equal(plan.length, MODEL_FILES.length)
@@ -132,4 +143,36 @@ test('状态文本说清运行时、当前模型、谁已下载', () => {
   const missing = formatModelStatus({ runtimePath: '', cacheDir: cache, currentModel: '', downloading: { model: 'x', percent: 42 } })
   assert.ok(missing.includes('运行时：缺失'))
   assert.ok(missing.includes('42%'))
+})
+
+function fakeRuntimeWithVersion(version) {
+  const dir = fakeRuntime()
+  const pkg = join(dir, 'node_modules', '@huggingface', 'transformers')
+  mkdirSync(pkg, { recursive: true })
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ version }))
+  return dir
+}
+
+test('运行时版本：标定版本说清楚，别的版本提示门槛可能偏', () => {
+  const cache = temp()
+
+  const ok = fakeRuntimeWithVersion(EXPECTED_RUNTIME_VERSION)
+  const okText = formatModelStatus({ runtimePath: ok, cacheDir: cache, currentModel: '', downloading: null })
+  assert.ok(okText.includes('标定版本'))
+  assert.ok(!okText.includes('≠'))
+
+  const drift = fakeRuntimeWithVersion('3.9.0')
+  const driftText = formatModelStatus({ runtimePath: drift, cacheDir: cache, currentModel: '', downloading: null })
+  assert.ok(driftText.includes('3.9.0'))
+  assert.ok(driftText.includes('≠'))
+  assert.ok(driftText.includes('语义门槛可能偏'))
+})
+
+test('readRuntimeVersion：读不到或读坏了都返回空串，不抛', () => {
+  assert.equal(readRuntimeVersion(''), '')
+  assert.equal(readRuntimeVersion(temp()), '')
+  const broken = fakeRuntimeWithVersion('x')
+  writeFileSync(join(broken, 'node_modules', '@huggingface', 'transformers', 'package.json'), '{ 坏掉的 json')
+  assert.equal(readRuntimeVersion(broken), '')
+  assert.equal(readRuntimeVersion(fakeRuntime()), '')
 })

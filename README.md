@@ -31,7 +31,7 @@ Plugins → Add plugin → 填入本仓库的绝对路径
 
 装好后在 Plugins 页面里启用 `久记 · 长期记忆`，下一条消息起生效。
 
-**第一次提问时，它会插一条说明**（只出现一次，`onboardNotice: false` 可关），告诉你三件事：它开始记了、默认只做字面匹配、想更准可以打 `/jiuji model` 下载一个本地模型。那个模型是**可选**的，不装照样能用。
+**第一次提问时，它会先正常回答，再顺带补一句**（只出现一次，`onboardNotice: false` 可关）：默认只做字面匹配，想让"换个说法也能搜到"可以装个本地模型，一次性装好、之后完全离线。本地模型是**可选**的，不装照样能用；已经装了模型或已经开着语义的人，这一句不会出现。装法见 [docs/MODEL.md](docs/MODEL.md)。
 
 ## 配置
 
@@ -108,7 +108,7 @@ node bin/jiuji.mjs import <文件> --replace  用备份整体替换现有记忆
 /jiuji export [路径]      导出备份
 /jiuji import <路径>      导入备份
 /jiuji brief              重建本工作区的「项目摘要」卡
-/jiuji model              看语义模型状态；model small / model large 下载并切换
+/jiuji model              看语义模型状态；model small / model large 下载并切换；model doctor 自检
 /jiuji review             复盘：列出近重复，只出计划不改数据
 /jiuji apply              执行复盘计划（先自动快照）
 /jiuji undo               撤销上一次 apply
@@ -170,7 +170,7 @@ node bin/jiuji.mjs import <文件> --replace  用备份整体替换现有记忆
 | `/jiuji model large` | 312 MB | 第一名答对 22、前三名 23、零漏召 |
 
 - 打 `/jiuji model` 看当前状态和进度，`small` / `large` 会下载并**自动切换、自动重建索引**，不用重启
-- 下载前会先检查"运行时"（跑模型的那套东西）在不在；不在会直接告诉你，而不是让你白下 312 MB
+- 下载前会先检查"运行时"（跑模型的那套东西，约 370 MB）在不在；不在会直接告诉你三步怎么装，而不是让你白下 312 MB。怎么装运行时见 [docs/MODEL.md](docs/MODEL.md)
 - 选择记在 `~/.dsh/jiuji/model.json`，比配置文件优先；换回小模型随时可以
 - **换完别去改门槛**（`semanticMinScore` / `semanticMargin`），实测调严会把大模型的好处抵消
 

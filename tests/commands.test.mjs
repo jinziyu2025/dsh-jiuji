@@ -71,6 +71,30 @@ test('未知子命令给出帮助', () => {
   assert.match(result.text, /未知子命令/)
 })
 
+test('/jiuji model doctor 走自检，不会被当成模型 id 去下载', async () => {
+  const ctx = setup()
+  const downloads = []
+  const models = {
+    status: () => 'status-text',
+    start: (id) => { downloads.push(id); return { kind: 'success', text: 'downloading ' + id } },
+    doctor: () => ({ kind: 'success', text: '自检结果' }),
+  }
+  const result = await handleCommand({ rawInput: 'model doctor', workspace: 'D:\\w', ...ctx, dir: ctx.root, models })
+  assert.equal(result.text, '自检结果')
+  assert.deepEqual(downloads, [])
+
+  const small = handleCommand({ rawInput: 'model small', workspace: 'D:\\w', ...ctx, dir: ctx.root, models })
+  assert.deepEqual(downloads, ['small'])
+  assert.equal(small.kind, 'success')
+})
+
+test('/jiuji model 没接上时给错误，而不是静默无事', () => {
+  const ctx = setup()
+  const result = handleCommand({ rawInput: 'model doctor', workspace: 'D:\\w', ...ctx, dir: ctx.root })
+  assert.equal(result.kind, 'error')
+  assert.match(result.text, /模型管理没接上/)
+})
+
 test('/jiuji export 与 import 往返', () => {
   const ctx = setup()
   ctx.store.add(card('配色定为雾霾蓝'))
