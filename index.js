@@ -5,8 +5,19 @@ import { createStore } from './lib/store.js'
 import { createRecallLog } from './lib/log.js'
 import { createRecentInjections } from './lib/dedupe.js'
 import { extractFromTurn, makeCard, normalizeQuery } from './lib/extract.js'
-import { distillText, parseDistillCards, pickDistillMode } from './lib/distill.js'
+import { distillText, parseDistillCards, pickDistillMode, streamModelText } from './lib/distill.js'
+import {
+  buildStatePrompt,
+  bumpCounter,
+  makeStateCard,
+  parseStateText,
+  readCounters,
+  resetCounter,
+  shouldSummarize,
+  upsertState,
+} from './lib/state.js'
 import { findBrief } from './lib/brief.js'
+import { sameWorkspace } from './lib/paths.js'
 import { buildOnboardingNotice, markOnboarded, onboardingDone } from './lib/onboard.js'
 import {
   downloadModel,
@@ -411,6 +422,58 @@ export function apply(ctx, rawConfig) {
     }
   }
 
+  /**
+   * 0.3.8: every N finished turns, let the model rewrite one short workspace
+   * state card from the cards that already exist. It never speaks in the
+   * conversation; `/jiuji status` shows when it was last written.
+   */
+  const runStateSummary = async ({ sessionId, workspace }) => {
+    const llm = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+    const target = resolveTarget(sessionId)
+    if (llm === undefined || target === null || target.model === undefined || target.model === '') {
+      log.write({ event: 'state-skipped', reason: 'no-model' })
+      return
+    }
+    const cards = store.all().filter((card) =>
+      card.supersededBy === undefined
+      && card.kind !== 'summary'
+      && card.state !== true
+      && sameWorkspace(card.source?.workspace, workspace)).slice(-30)
+    if (cards.length === 0) {
+      resetCounter(dir, workspace)
+      return
+    }
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), config.distillTimeoutMs)
+    timer.unref?.()
+    const startedAt = Date.now()
+    try {
+      const result = await streamModelText({
+        llm,
+        provider: target.provider,
+        model: target.model,
+        prompt: buildStatePrompt({ cards, brief: findBrief(store.all(), workspace)?.text ?? '', maxChars: config.stateMaxChars }),
+        maxTokens: 600,
+        reasoningEffort: config.distillReasoning,
+        signal: controller.signal,
+      })
+      const text = parseStateText(result.text, config.stateMaxChars)
+      if (text === '') {
+        log.write({ event: 'state-empty', finish: result.finishKind, elapsedMs: Date.now() - startedAt })
+        return
+      }
+      upsertState(store, makeStateCard({ text, workspace }))
+      store.flush()
+      resetCounter(dir, workspace)
+      log.write({ event: 'state-written', cards: cards.length, chars: text.length, elapsedMs: Date.now() - startedAt })
+    } catch (error) {
+      log.write({ event: 'state-failed', error: String(error?.message ?? error).slice(0, 200) })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   ctx.effect(() => () => {
     store.flush()
   }, 'jiuji: flush card store')
@@ -439,6 +502,12 @@ export function apply(ctx, rawConfig) {
             }),
             start: startModelDownload,
           },
+          stateInfo: (ws) => ({
+            enabled: config.stateEnabled,
+            every: config.stateEveryTurns,
+            count: readCounters(dir)[ws] ?? 0,
+            card: store.all().find((card) => card.state === true && sameWorkspace(card.source?.workspace, ws)) ?? null,
+          }),
         }),
       })
       log.write({ event: 'command-ready', name: 'jiuji' })
@@ -505,6 +574,13 @@ export function apply(ctx, rawConfig) {
         createdAt: new Date(event.time ?? Date.now()).toISOString(),
         workspace: session.header?.cwd ?? '',
       })
+    }
+    // 0.3.8: count finished turns per workspace; every N-th rewrites the state card.
+    if (config.stateEnabled) {
+      const workspace = session.header?.cwd ?? ''
+      if (shouldSummarize({ count: bumpCounter(dir, workspace), every: config.stateEveryTurns })) {
+        void runStateSummary({ sessionId: session.id, workspace })
+      }
     }
     } catch (error) {
       // Capture failures are logged, never thrown into the session.

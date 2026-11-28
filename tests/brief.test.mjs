@@ -58,6 +58,18 @@ test('描述对话本身的卡片不进摘要', () => {
   assert.ok(brief.text.includes('导出先做 PNG'))
 })
 
+test('自动现状卡排在钉住之后、普通结论之前', () => {
+  const state = { ...card('项目现状（自动维护）：做到 0.3.8', { kind: 'fact' }), state: true }
+  const cards = [
+    card('导出先做 PNG', { kind: 'decision', at: '2026-03-01T00:00:00.000Z' }),
+    state,
+    card('以后界面都用深色', { kind: 'preference', pinned: true }),
+  ]
+  const lines = buildBrief(cards, { workspace: 'D:\\p' }).text.split('\n').slice(1)
+  assert.ok(lines[0].includes('以后界面都用深色'))
+  assert.ok(lines[1].includes('做到 0.3.8'))
+})
+
 test('超过字数预算的长卡会被跳过，而不是截断', () => {
   const cards = [
     card('短句一号', { at: '2026-03-01T00:00:00.000Z' }),
