@@ -44,7 +44,7 @@
         "en": "A new chat, and it still remembers what you decided last week. Local only, no API key. Measured: 20 of 23 questions answered first try.",
         "zh": "新开一个对话，它还认得你上周定过什么。纯本地、不联网、不用 API Key——23 道题 20 道一次答对。"
       },
-      "icon": "https://raw.githubusercontent.com/jinziyu2025/dsh-jiuji/42a12d8feee74b2e9c524330266b51ee0de5657d/icon.svg",
+      "icon": "https://raw.githubusercontent.com/jinziyu2025/dsh-jiuji/b19c80c5bdf8b8bb86138d57e516ae332e941819/icon.svg",
       "author": "jinziyu2025",
       "homepage": "https://github.com/jinziyu2025/dsh-jiuji#readme",
       "repository": {
@@ -70,12 +70,12 @@
       },
       "versions": [
         {
-          "version": "0.3.6",
-          "publishTimestamp": 1795841605,
+          "version": "0.3.7",
+          "publishTimestamp": 1795841612,
           "source": {
             "type": "git",
             "url": "https://github.com/jinziyu2025/dsh-jiuji.git",
-            "commit": "42a12d8feee74b2e9c524330266b51ee0de5657d"
+            "commit": "b19c80c5bdf8b8bb86138d57e516ae332e941819"
           },
           "engines": {
             "dsh": ">=0.2.0"
