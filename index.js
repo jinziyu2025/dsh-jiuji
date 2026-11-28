@@ -480,7 +480,7 @@ export function apply(ctx, rawConfig) {
     // Do not repeat the same note turn after turn.
     const beforeDedupe = picked.length
     picked = recent.filter(session.id, picked, turn)
-    if (brief !== null && !isSensitive(brief.text)) {
+    if (brief != null && !isSensitive(brief.text)) {
       picked = [brief, ...picked.filter((card) => card.id !== brief.id)].slice(0, config.maxItems)
     }
     if (config.briefEnabled) briefShown.add(session.id)

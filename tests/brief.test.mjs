@@ -70,8 +70,7 @@ test('同一工作区重复生成只留一张摘要卡', () => {
   assert.ok(briefs[0].text.includes('登录方式定为手机号'))
 })
 
-test('findBrief 只认本工作区，且不返回已被取代的', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'jiuji-brief2-'))
+test('findBrief 只认本工作区，且不返回已被取代的', () => {  const dir = mkdtempSync(join(tmpdir(), 'jiuji-brief2-'))
   const store = createStore(join(dir, 'cards'))
   store.add(card('配色定为雾霾蓝到紫罗兰的渐变'))
   store.flush()
@@ -80,9 +79,14 @@ test('findBrief 只认本工作区，且不返回已被取代的', () => {
   store.flush()
 
   assert.equal(findBrief(store.all(), 'D:\\p')?.id, brief.id)
-  assert.equal(findBrief(store.all(), 'D:\\other'), undefined)
+  assert.equal(findBrief(store.all(), 'D:\\other'), null)
 
   const marked = store.all().map((item) => ({ ...item, supersededBy: item.id === brief.id ? 'card-x' : undefined }))
   store.replaceAll(marked)
-  assert.equal(findBrief(store.all(), 'D:\\p'), undefined)
+  assert.equal(findBrief(store.all(), 'D:\\p'), null)
+})
+
+test('没有摘要卡时 findBrief 返回 null（回归：曾返回 undefined 导致召回崩）', () => {
+  assert.equal(findBrief([], 'D:\\p'), null)
+  assert.equal(findBrief([card('普通卡片')], 'D:\\p'), null)
 })
