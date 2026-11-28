@@ -26,6 +26,8 @@ test('没有摘要卡时，pre-step 照常返回而不是抛错', async () => {
     }],
   }))
   process.env.DSH_HOME = home
+  // 这个用例只测召回，提前把"首次说明"标记掉，免得第一条插的是欢迎语
+  writeFileSync(join(home, 'jiuji', 'onboarded.json'), JSON.stringify({ at: '2026-01-01T00:00:00.000Z' }))
 
   const { apply } = await import('../index.js')
   const handlers = new Map()

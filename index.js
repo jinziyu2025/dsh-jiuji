@@ -7,6 +7,7 @@ import { createRecentInjections } from './lib/dedupe.js'
 import { extractFromTurn, makeCard, normalizeQuery } from './lib/extract.js'
 import { distillText, parseDistillCards, pickDistillMode } from './lib/distill.js'
 import { findBrief } from './lib/brief.js'
+import { buildOnboardingNotice, markOnboarded, onboardingDone } from './lib/onboard.js'
 import {
   downloadModel,
   formatModelStatus,
@@ -25,6 +26,7 @@ import { relativeTime } from './lib/format.js'
 
 const MEMORY_SOURCE = 'jiuji-memory'
 const SWITCH_SOURCE = 'jiuji-switch'
+const NOTICE_SOURCE = 'jiuji-notice'
 /** 需要 slash 命令服务；缺失时插件整体不激活。 */
 export const inject = ['commands']
 const KIND_LABEL = { fact: '事实', preference: '偏好', decision: '决定', artifact: '产出' }
@@ -49,7 +51,7 @@ function lastUserText(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
     if (message?.role !== 'user') continue
-    if (message.source?.kind === MEMORY_SOURCE || message.source?.kind === SWITCH_SOURCE) continue
+    if (message.source?.kind === MEMORY_SOURCE || message.source?.kind === SWITCH_SOURCE || message.source?.kind === NOTICE_SOURCE) continue
     const text = messageText(message.content)
     if (text !== '') return text
   }
@@ -332,6 +334,21 @@ export function apply(ctx, rawConfig) {
     return targets.get(sessionId) ?? null
   }
 
+  /** Insert one note right after the claimed user batch — the one injection path. */
+  const insertNote = ({ decision, messages, text, source }) => {
+    const message = Object.freeze({
+      id: randomUUID(),
+      role: 'user',
+      content: Object.freeze([{ type: 'text', text }]),
+      source: Object.freeze(source),
+    })
+    const claimedIndex = decision.messages.findLastIndex((item) => messages.includes(item))
+    const insertAt = claimedIndex >= 0 ? claimedIndex + 1 : decision.messages.length
+    const entered = decision.messages.slice()
+    entered.splice(insertAt, 0, message)
+    return { ...decision, messages: entered }
+  }
+
   /** Store distilled candidates under the same rules as the rule extractor. */
   const storeDistilled = (parsed, source) => {
     let added = 0
@@ -527,17 +544,14 @@ export function apply(ctx, rawConfig) {
       log.write({ event: 'switch', sessionId: session.id, turn, workspace, label: command.label, scope: command.scope, state })
       const where = command.scope === 'all' ? '全部工作区' : '当前工作区'
       const notice = `【系统】记忆开关已更新：${command.label}（${where}；记录${state.capture ? '开' : '关'} / 召回${state.recall ? '开' : '关'}）。这条指令本身不会写进记忆。`
-      const message = Object.freeze({
-        id: randomUUID(),
-        role: 'user',
-        content: Object.freeze([{ type: 'text', text: notice }]),
-        source: Object.freeze({ kind: SWITCH_SOURCE }),
-      })
-      const claimedIndex = decision.messages.findLastIndex((item) => messages.includes(item))
-      const insertAt = claimedIndex >= 0 ? claimedIndex + 1 : decision.messages.length
-      const entered = decision.messages.slice()
-      entered.splice(insertAt, 0, message)
-      return { ...decision, messages: entered }
+      return insertNote({ decision, messages, text: notice, source: { kind: SWITCH_SOURCE } })
+    }
+
+    // First run: say what this is, and that a local model is optional.
+    if (config.onboardNotice && !onboardingDone(dir)) {
+      markOnboarded(dir)
+      log.write({ event: 'onboard-notice', sessionId: session.id })
+      return insertNote({ decision, messages, text: buildOnboardingNotice(), source: { kind: NOTICE_SOURCE } })
     }
 
     if (!config.recallEnabled || !toggle.effective(workspace).recall) return decision
@@ -619,17 +633,12 @@ export function apply(ctx, rawConfig) {
 
     const ids = picked.map((card) => card.id)
     const text = memoryText(picked)
-    const message = Object.freeze({
-      id: randomUUID(),
-      role: 'user',
-      content: Object.freeze([{ type: 'text', text }]),
-      source: Object.freeze({ kind: MEMORY_SOURCE, scope: config.scope, cards: Object.freeze(ids) }),
+    const entered = insertNote({
+      decision,
+      messages,
+      text,
+      source: { kind: MEMORY_SOURCE, scope: config.scope, cards: Object.freeze(ids) },
     })
-
-    const claimedIndex = decision.messages.findLastIndex((item) => messages.includes(item))
-    const insertAt = claimedIndex >= 0 ? claimedIndex + 1 : decision.messages.length
-    const entered = decision.messages.slice()
-    entered.splice(insertAt, 0, message)
 
     store.markHit(ids, new Date().toISOString())
     recent.record(session.id, picked, turn)
@@ -647,7 +656,7 @@ export function apply(ctx, rawConfig) {
       elapsedMs,
     })
 
-    return { ...decision, messages: entered }
+    return entered
     } catch (error) {
       // A bug in this hook must never break the user's turn: log it and continue
       // with the untouched message batch.

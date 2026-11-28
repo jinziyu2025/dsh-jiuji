@@ -31,6 +31,8 @@ Plugins → Add plugin → 填入本仓库的绝对路径
 
 装好后在 Plugins 页面里启用 `久记 · 长期记忆`，下一条消息起生效。
 
+**第一次提问时，它会插一条说明**（只出现一次，`onboardNotice: false` 可关），告诉你三件事：它开始记了、默认只做字面匹配、想更准可以打 `/jiuji model` 下载一个本地模型。那个模型是**可选**的，不装照样能用。
+
 ## 配置
 
 写在插件行的 `config` 里（`cordis.patch.yml` 的 `jiuji-memory`）：

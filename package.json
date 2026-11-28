@@ -1,6 +1,6 @@
 {
   "name": "dsh-jiuji",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "private": true,
   "type": "module",
   "description": "Jiuji long-term memory: recalls relevant small notes from your earlier conversations and places them beside the current question.",
