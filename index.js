@@ -501,6 +501,7 @@ export function apply(ctx, rawConfig) {
               cacheDir: config.semanticCacheDir,
               currentModel: config.semanticModel,
               downloading,
+              semanticEnabled: config.semanticEnabled,
             }),
             start: startModelDownload,
             doctor: () => runDoctor({

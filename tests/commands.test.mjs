@@ -88,6 +88,44 @@ test('/jiuji model doctor 走自检，不会被当成模型 id 去下载', async
   assert.equal(small.kind, 'success')
 })
 
+test('/jiuji model doctor 把自检结果包成命令契约', async () => {
+  const ctx = setup()
+  const pass = { status: () => 's', start: () => ({ kind: 'success', text: 'start' }), doctor: async () => ({ ok: true, text: '自检通过' }) }
+  const passResult = await handleCommand({ rawInput: 'model doctor', workspace: 'D:\\w', ...ctx, dir: ctx.root, models: pass })
+  assert.equal(passResult.kind, 'success')
+  assert.equal(passResult.text, '自检通过')
+
+  const failModels = { ...pass, doctor: async () => ({ ok: false, text: '自检不通过' }) }
+  const failResult = await handleCommand({ rawInput: 'model doctor', workspace: 'D:\\w', ...ctx, dir: ctx.root, models: failModels })
+  assert.equal(failResult.kind, 'error')
+  assert.equal(failResult.text, '自检不通过')
+})
+
+test('每个子命令的返回都符合命令契约：kind 必须是 success 或 error', async () => {
+  const ctx = setup()
+  ctx.store.add(card('配色定为雾霾蓝'))
+  const models = {
+    status: () => 'status',
+    start: () => ({ kind: 'success', text: 'start' }),
+    doctor: async () => ({ ok: true, text: '自检通过' }),
+  }
+  const backup = join(ctx.root, 'b.json')
+  const inputs = [
+    '', 'help', 'status', 'list', 'pin 配色', 'unpin 配色', 'rm 配色', 'clear',
+    'brief', 'export ' + backup, 'import ' + backup, 'import /nope.json',
+    'model', 'model small', 'model doctor', 'model 乱写',
+    'review', 'apply', 'undo', '乱七八糟',
+  ]
+  for (const rawInput of inputs) {
+    for (const wiring of [undefined, models]) {
+      const result = await handleCommand({ rawInput, workspace: 'D:\\w', ...ctx, dir: ctx.root, models: wiring })
+      assert.ok(result.kind === 'success' || result.kind === 'error',
+        `「${rawInput}」返回了非法 kind：${JSON.stringify(result)}`)
+      if (result.kind === 'error') assert.ok(typeof result.text === 'string' && result.text !== '')
+    }
+  }
+})
+
 test('/jiuji model 没接上时给错误，而不是静默无事', () => {
   const ctx = setup()
   const result = handleCommand({ rawInput: 'model doctor', workspace: 'D:\\w', ...ctx, dir: ctx.root })

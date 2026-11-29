@@ -153,6 +153,33 @@ function fakeRuntimeWithVersion(version) {
   return dir
 }
 
+test('状态不再骗人：没下载的模型不写"正在用"，并显示语义开关', () => {
+  const cache = temp()
+  const runtime = fakeRuntime()
+
+  const off = formatModelStatus({
+    runtimePath: runtime,
+    cacheDir: cache,
+    currentModel: 'Xenova/bge-large-zh-v1.5',
+    downloading: null,
+    semanticEnabled: false,
+  })
+  assert.ok(off.includes('已选，未下载'))
+  assert.ok(!off.includes('正在用'))
+  assert.ok(off.includes('语义检索：已关闭'))
+
+  fakeModel(cache, 'Xenova/bge-large-zh-v1.5')
+  const on = formatModelStatus({
+    runtimePath: runtime,
+    cacheDir: cache,
+    currentModel: 'Xenova/bge-large-zh-v1.5',
+    downloading: null,
+    semanticEnabled: true,
+  })
+  assert.ok(on.includes('已下载 ← 正在用'))
+  assert.ok(on.includes('语义检索：已开启'))
+})
+
 test('运行时版本：标定版本说清楚，别的版本提示门槛可能偏', () => {
   const cache = temp()
 
